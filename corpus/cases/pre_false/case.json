@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "id": "pre_false",
+  "description": "A false precondition: the witness fails.",
+  "base": "runlifecycle",
+  "profiles": [
+    "core-soundness"
+  ],
+  "expected": "reject",
+  "expected_checks": [
+    "verify",
+    "witness-proof"
+  ],
+  "attack_class": "unproved_witness",
+  "requires_live": true
+}

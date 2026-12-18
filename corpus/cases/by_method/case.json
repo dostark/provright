@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "id": "by_method",
+  "description": "A function with a by method body in the abstract module. The form is outside the allowed subset.",
+  "base": "runlifecycle",
+  "profiles": [
+    "subset-pure"
+  ],
+  "expected": "reject",
+  "expected_checks": [
+    "allow"
+  ],
+  "attack_class": "forbidden_subset_form",
+  "requires_live": false
+}

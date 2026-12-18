@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "id": "nested_contract_method",
+  "description": "A module nested in the abstract module declares a method with no precondition predicate and no witness lemma. The form is outside the allowed subset.",
+  "base": "runlifecycle",
+  "profiles": [
+    "subset-pure"
+  ],
+  "expected": "reject",
+  "expected_checks": [
+    "allow"
+  ],
+  "attack_class": "forbidden_subset_form",
+  "requires_live": false
+}

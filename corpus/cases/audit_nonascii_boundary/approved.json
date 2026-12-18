@@ -1,0 +1,8 @@
+[
+  {
+    "file": "helper.dfy",
+    "declaration": "M.L",
+    "kind": "Declaration has explicit `{:axiom}` attribute.",
+    "reason": "test"
+  }
+]

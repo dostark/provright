@@ -1,0 +1,4 @@
+helper.dfy(1,53): Warning: L: Declaration has explicit `{:axiom}` attribute. Possible mitigation: Provide a proof or test.
+Dafny auditor completed with 1 findings
+
+Dafny program verifier did not attempt verification

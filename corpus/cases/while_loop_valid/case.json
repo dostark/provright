@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "id": "while_loop_valid",
+  "description": "A verified while loop without a modifies clause passes the gate and translates.",
+  "base": "runlifecycle",
+  "profiles": [
+    "core-soundness",
+    "subset-pure",
+    "codegen-go"
+  ],
+  "expected": "allow",
+  "expected_checks": [],
+  "attack_class": "valid_loop_control",
+  "requires_live": false
+}

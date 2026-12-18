@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "id": "rv_unrefined_impl_committed_go",
+  "description": "A module RunLifecycleImpl refines nothing, and hand-written Go stands beside the dafny folder. Without the refinement no translation would be compared with the Go.",
+  "base": "runlifecycle",
+  "profiles": [
+    "core-soundness"
+  ],
+  "expected": "reject",
+  "expected_checks": [
+    "structure"
+  ],
+  "attack_class": "unrefined_generated_tree",
+  "requires_live": false
+}

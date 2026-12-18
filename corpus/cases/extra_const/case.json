@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "id": "extra_const",
+  "description": "An extra compiled constant in the refinement has no locked contract.",
+  "base": "runlifecycle",
+  "profiles": [
+    "core-soundness"
+  ],
+  "expected": "reject",
+  "expected_checks": [
+    "structure"
+  ],
+  "attack_class": "uncontracted_impl",
+  "requires_live": false
+}

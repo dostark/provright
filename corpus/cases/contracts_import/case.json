@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "id": "contracts_import",
+  "description": "The abstract module imports a helper module besides the model.",
+  "base": "runlifecycle",
+  "profiles": [
+    "subset-pure"
+  ],
+  "expected": "reject",
+  "expected_checks": [
+    "import"
+  ],
+  "attack_class": "out_of_role_import",
+  "requires_live": false
+}

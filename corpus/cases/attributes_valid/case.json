@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "id": "attributes_valid",
+  "description": "Attributes on the module, a type, clauses and a member declaration. The form is outside the allowed subset.",
+  "base": "runlifecycle",
+  "profiles": [
+    "subset-pure"
+  ],
+  "expected": "reject",
+  "expected_checks": [
+    "allow"
+  ],
+  "attack_class": "forbidden_subset_form",
+  "requires_live": false
+}

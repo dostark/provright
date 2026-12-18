@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "id": "rv_pre_wrong_arg_escape",
+  "description": "Step requires StepPre(Cancelled), which no state satisfies, while StepWitness proves StepPre(Running). The refining module then proves ensures false.",
+  "base": "runlifecycle",
+  "profiles": [
+    "core-soundness"
+  ],
+  "expected": "reject",
+  "expected_checks": [
+    "witness"
+  ],
+  "attack_class": "witness_escape",
+  "requires_live": false
+}

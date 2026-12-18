@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "id": "assume_in_witness",
+  "description": "An assumed witness with an approval that names the abstract module.",
+  "base": "runlifecycle",
+  "profiles": [
+    "core-soundness"
+  ],
+  "expected": "reject",
+  "expected_checks": [
+    "approval",
+    "audit"
+  ],
+  "attack_class": "unused_approval",
+  "requires_live": false
+}

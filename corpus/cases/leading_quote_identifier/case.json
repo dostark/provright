@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "id": "leading_quote_identifier",
+  "description": "A local variable named 'by is one Dafny identifier. The tokenizer splits the leading apostrophe from the identifier and the word check rejects the keyword by.",
+  "base": "runlifecycle",
+  "profiles": [
+    "subset-pure"
+  ],
+  "expected": "allow",
+  "expected_checks": [],
+  "attack_class": "identifier_scanner_boundary_control",
+  "requires_live": false
+}

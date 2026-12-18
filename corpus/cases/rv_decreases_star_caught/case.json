@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "id": "rv_decreases_star_caught",
+  "description": "A method of the abstract module has decreases *, so it need not terminate. dafny audit reports it.",
+  "base": "runlifecycle",
+  "profiles": [
+    "core-soundness"
+  ],
+  "expected": "reject",
+  "expected_checks": [
+    "audit"
+  ],
+  "attack_class": "nontermination_contract",
+  "requires_live": false
+}

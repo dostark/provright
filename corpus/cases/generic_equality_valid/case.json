@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "id": "generic_equality_valid",
+  "description": "A generic method and precondition predicate share an equality-constrained type parameter T(==) and forward T explicitly. Only the lock differs from the base.",
+  "base": "runlifecycle",
+  "profiles": [
+    "core-soundness"
+  ],
+  "expected": "allow",
+  "expected_checks": [],
+  "attack_class": "generic_equality_resolution_control",
+  "requires_live": false
+}

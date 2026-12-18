@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "id": "abstract_impl",
+  "description": "The refining module is abstract. Dafny translates no package for it and reports nothing for a bodyless lemma in it. The abstract module of the contracts is the only abstract module.",
+  "base": "runlifecycle",
+  "profiles": [
+    "core-soundness"
+  ],
+  "expected": "reject",
+  "expected_checks": [
+    "structure"
+  ],
+  "attack_class": "abstract_refinement_escape",
+  "requires_live": false
+}

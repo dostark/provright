@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "id": "number_merge_hidden_by",
+  "description": "An assert-by statement is outside the allowed subset. The word by is absorbed into the number token before it, so it passes allow unread.",
+  "base": "runlifecycle",
+  "profiles": [
+    "subset-pure"
+  ],
+  "expected": "reject",
+  "expected_checks": [
+    "allow"
+  ],
+  "attack_class": "forbidden_subset_form",
+  "requires_live": false
+}

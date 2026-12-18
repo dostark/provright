@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "id": "generic_type_body_brace",
+  "description": "A lemma with a body has an ensures clause ending in a generic type cast. The parser does not treat a brace after the closing angle bracket as the body and reports the lemma bodyless.",
+  "base": "runlifecycle",
+  "profiles": [
+    "subset-pure"
+  ],
+  "expected": "allow",
+  "expected_checks": [],
+  "attack_class": "canonical_lock_control",
+  "requires_live": false
+}

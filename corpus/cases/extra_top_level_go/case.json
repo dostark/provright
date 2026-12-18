@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "id": "extra_top_level_go",
+  "description": "An extra top-level Go file beside the dafny folder is not compared with the fresh translation.",
+  "base": "runlifecycle",
+  "profiles": [
+    "codegen-go"
+  ],
+  "expected": "reject",
+  "expected_checks": [
+    "generated"
+  ],
+  "attack_class": "stray_generated_file",
+  "requires_live": true
+}

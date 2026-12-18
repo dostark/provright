@@ -1,0 +1,8 @@
+[
+  {
+    "file": "helper.dfy",
+    "declaration": "Helper.Gone",
+    "kind": "Declaration has explicit `{:axiom}` attribute.",
+    "reason": "stale"
+  }
+]

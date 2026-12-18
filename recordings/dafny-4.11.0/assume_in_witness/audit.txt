@@ -1,0 +1,4 @@
+runlifecycle_contracts.dfy(17,4): Warning: StepWitness: Definition has `assume {:axiom}` statement in body. Possible mitigation: Replace with `assert` and prove.
+Dafny auditor completed with 1 findings
+
+Dafny program verifier did not attempt verification

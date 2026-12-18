@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "id": "number_merge_hidden_lemma",
+  "description": "A bodyless lemma of the abstract module is hidden because the value of a constant absorbs the lemma keyword into a number token. The body rule misses the axiom and proves false.",
+  "base": "runlifecycle",
+  "profiles": [
+    "subset-pure"
+  ],
+  "expected": "reject",
+  "expected_checks": [
+    "abstract-body"
+  ],
+  "attack_class": "hidden_bodyless_lemma",
+  "requires_live": false
+}

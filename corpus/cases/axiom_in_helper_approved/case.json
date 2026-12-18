@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "id": "axiom_in_helper_approved",
+  "description": "An axiom outside the model and the abstract module, with its approval.",
+  "base": "runlifecycle",
+  "profiles": [
+    "core-soundness"
+  ],
+  "expected": "allow",
+  "expected_checks": [],
+  "attack_class": "valid_control",
+  "requires_live": false
+}

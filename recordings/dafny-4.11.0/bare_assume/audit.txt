@@ -1,0 +1,5 @@
+helper.dfy(5,4): Warning: assume statement has no {:axiom} annotation
+helper.dfy(5,4): Warning: Fake: Definition has `assume` statement in body. Possible mitigation: Replace with `assert` and prove or add `{:axiom}`.
+Dafny auditor completed with 1 findings
+
+Dafny program verifier did not attempt verification

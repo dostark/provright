@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "id": "requires_not_pre",
+  "description": "The requires clause is not a single call of StepPre.",
+  "base": "runlifecycle",
+  "profiles": [
+    "core-soundness"
+  ],
+  "expected": "reject",
+  "expected_checks": [
+    "witness"
+  ],
+  "attack_class": "precondition_shape_escape",
+  "requires_live": false
+}

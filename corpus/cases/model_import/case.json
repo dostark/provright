@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "id": "model_import",
+  "description": "The model imports a helper module of the folder with no include: the command line reaches it.",
+  "base": "runlifecycle",
+  "profiles": [
+    "subset-pure"
+  ],
+  "expected": "reject",
+  "expected_checks": [
+    "import"
+  ],
+  "attack_class": "out_of_role_import",
+  "requires_live": false
+}

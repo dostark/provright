@@ -1,0 +1,8 @@
+[
+  {
+    "file": "runlifecycle_contracts.dfy",
+    "declaration": "RunLifecycleContracts.StepWitness",
+    "kind": "Definition has `assume {:axiom}` statement in body.",
+    "reason": "the proof is pending"
+  }
+]

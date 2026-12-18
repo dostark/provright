@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "id": "verbatim_include",
+  "description": "A verbatim string in the include directive.",
+  "base": "runlifecycle",
+  "profiles": [
+    "subset-pure"
+  ],
+  "expected": "allow",
+  "expected_checks": [],
+  "attack_class": "canonical_lock_control",
+  "requires_live": false
+}

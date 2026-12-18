@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "id": "string_literal_change",
+  "description": "A changed space inside a string literal changes the canonical digest.",
+  "base": "runlifecycle",
+  "profiles": [
+    "lock-canonicalization"
+  ],
+  "expected": "reject",
+  "expected_checks": [
+    "lock"
+  ],
+  "attack_class": "literal_token_change",
+  "requires_live": false
+}

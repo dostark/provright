@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "id": "pre_function",
+  "description": "StepPre is a function that returns bool, not a predicate. The precondition of each method is a predicate named <Method>Pre.",
+  "base": "runlifecycle",
+  "profiles": [
+    "core-soundness"
+  ],
+  "expected": "reject",
+  "expected_checks": [
+    "witness"
+  ],
+  "attack_class": "predicate_kind_mismatch",
+  "requires_live": false
+}

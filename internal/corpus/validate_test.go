@@ -1,0 +1,520 @@
+package corpus
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"maps"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/dostark/dafnygate/internal/profiles"
+)
+
+const corpusRoot = "../../corpus"
+
+var migratedCaseIDs = []string{
+	"abstract_impl",
+	"allow_at_attribute",
+	"allow_body_forms",
+	"allow_lambda_reads",
+	"allowed_forms",
+	"approval_unused",
+	"array_bv_identifiers",
+	"assume_in_witness",
+	"attributed_class_audit",
+	"attributed_class_module_witness",
+	"attributed_class_witness",
+	"attributes_valid",
+	"audit_duplicate",
+	"audit_leading_special_name",
+	"audit_nonascii_boundary",
+	"axiom_in_helper_approved",
+	"axiom_in_helper_unapproved",
+	"bare_assume",
+	"by_method",
+	"char_quote",
+	"class_audit_in_module",
+	"class_bodyless_lemma",
+	"class_method_with_witness",
+	"clean",
+	"clean_refining",
+	"comment_layout_change",
+	"complex_type_arg_body_brace",
+	"const_no_value",
+	"contract_refines_helper",
+	"contracts_import",
+	"contracts_include_helper",
+	"contracts_mode_stray_go",
+	"datatype_const_bodyless",
+	"datatype_const_value",
+	"datatype_member_bodyless",
+	"default_attributed_class",
+	"default_import",
+	"default_module_classes",
+	"expect_in_comment_string",
+	"expect_stmt",
+	"export_sets",
+	"extern_spaced",
+	"extra_const",
+	"extra_file",
+	"extra_method",
+	"extra_top_level_go",
+	"files_renamed_modules",
+	"files_same_file",
+	"files_wrong_model_file",
+	"generated_stale",
+	"generic_constraint_mismatch",
+	"generic_equality_valid",
+	"generic_shadow",
+	"generic_type_body_brace",
+	"impl_bodyless_ghost_function",
+	"include_outside",
+	"include_unicode_escape",
+	"iterator_abstract_bodyless",
+	"keywords_as_names",
+	"leading_question_identifier",
+	"leading_quote_identifier",
+	"main_attr",
+	"main_method",
+	"match_brace_clause",
+	"match_clause_body_escape",
+	"model_bodyless_ghost_function",
+	"model_import",
+	"model_include",
+	"modifiers_valid",
+	"module_attribute",
+	"multiset_update",
+	"nested_class_witness",
+	"nested_contract_method",
+	"nested_module_bodyless_lemma",
+	"newtype_witness",
+	"nonmember_braces",
+	"number_merge_hidden_by",
+	"number_merge_hidden_import",
+	"number_merge_hidden_lemma",
+	"number_merge_hidden_main",
+	"number_merge_import_plain",
+	"opaque_type",
+	"parenthesized_pre",
+	"partial_function",
+	"pre_bodyless",
+	"pre_false",
+	"pre_function",
+	"pre_param_subset_type",
+	"precondition_true",
+	"print_attr",
+	"print_stmt",
+	"qualified_type_pre",
+	"requires_added_in_impl",
+	"requires_not_pre",
+	"rv_decreases_star_caught",
+	"rv_generic_pre_valid",
+	"rv_labeled_requires_valid",
+	"rv_pre_uninhabited_param_escape",
+	"rv_pre_wrong_arg_escape",
+	"rv_unrefined_impl_committed_go",
+	"string_literal_change",
+	"structure_model_name",
+	"subset_witness_display",
+	"symlink",
+	"trait_default_class_extends",
+	"trait_method_without_witness",
+	"type_member_block",
+	"type_member_bodyless",
+	"valid_ghost_function",
+	"valid_include_comment",
+	"verbatim_include",
+	"verify_false_attr",
+	"weaker_ensures",
+	"while_loop_valid",
+	"witness_bodyless",
+	"witness_ensures_true",
+	"witness_missing",
+	"witness_with_param",
+}
+
+func TestValidateMigratedCorpus(t *testing.T) {
+	t.Parallel()
+	root := corpusRoot
+	if err := ValidateCorpus(root); err != nil {
+		t.Fatalf("ValidateCorpus() = %v", err)
+	}
+	rows, err := parseMigrationTable(root)
+	if err != nil {
+		t.Fatalf("parseMigrationTable() = %v", err)
+	}
+	if len(rows) != len(migratedCaseIDs) {
+		t.Fatalf("migration rows = %d, want %d", len(rows), len(migratedCaseIDs))
+	}
+	oldIDs := make([]string, 0, len(rows))
+	newIDs := make([]string, 0, len(rows))
+	for _, row := range rows {
+		if row.OldID != row.NewID {
+			t.Errorf("row changes ID %q to %q", row.OldID, row.NewID)
+		}
+		oldIDs = append(oldIDs, row.OldID)
+		newIDs = append(newIDs, row.NewID)
+	}
+	slices.Sort(oldIDs)
+	slices.Sort(newIDs)
+	wantIDs := slices.Clone(migratedCaseIDs)
+	slices.Sort(wantIDs)
+	if !slices.Equal(oldIDs, wantIDs) || !slices.Equal(newIDs, wantIDs) {
+		t.Fatalf("migration IDs do not match the 118 existing cases")
+	}
+
+	seenProfiles := map[Profile]bool{}
+	entries, err := os.ReadDir(filepath.Join(root, "cases"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	dirCount := 0
+	for _, entry := range entries {
+		if !entry.IsDir() {
+			continue
+		}
+		dirCount++
+		data, err := os.ReadFile(filepath.Join(root, "cases", entry.Name(), "case.json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		manifest, err := DecodeCaseManifest(data)
+		if err != nil {
+			t.Fatalf("%s: %v", entry.Name(), err)
+		}
+		for _, p := range manifest.Profiles {
+			seenProfiles[p] = true
+		}
+	}
+	if dirCount != len(migratedCaseIDs) {
+		t.Fatalf("case directories = %d, want %d", dirCount, len(migratedCaseIDs))
+	}
+	for _, p := range []Profile{ProfileCoreSoundness, ProfileLockCanonicalization, ProfileSubsetPure, ProfileCodegenGo} {
+		if !seenProfiles[p] {
+			t.Errorf("no corpus case selects profile %q", p)
+		}
+	}
+
+	err = filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		switch entry.Name() {
+		case "facts.json", "verify.csv", "audit.txt":
+			rel, _ := filepath.Rel(root, path)
+			t.Errorf("stray recording under corpus: %s", rel)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestMigratedCorpusMappingTable(t *testing.T) {
+	t.Parallel()
+	root := corpusRoot
+	rows, err := parseMigrationTable(root)
+	if err != nil {
+		t.Fatalf("parseMigrationTable() = %v", err)
+	}
+	if len(rows) != len(migratedCaseIDs) {
+		t.Fatalf("migration rows = %d, want %d", len(rows), len(migratedCaseIDs))
+	}
+	for _, row := range rows {
+		data, err := os.ReadFile(filepath.Join(root, "cases", row.NewID, "case.json"))
+		if err != nil {
+			t.Fatalf("%s: %v", row.NewID, err)
+		}
+		manifest, err := DecodeCaseManifest(data)
+		if err != nil {
+			t.Fatalf("%s: %v", row.NewID, err)
+		}
+		if manifest.Expected != row.Expected ||
+			!slices.Equal(manifest.ExpectedChecks, row.ExpectedChecks) ||
+			!slices.Equal(manifest.Profiles, row.Profiles) ||
+			manifest.AttackClass != row.AttackClass {
+			t.Errorf("%s manifest does not match MIGRATION.md row", row.NewID)
+		}
+		if row.LockSource != "base" && row.LockSource != "case" {
+			t.Errorf("%s lock source = %q", row.NewID, row.LockSource)
+		}
+		for _, id := range manifest.ExpectedChecks {
+			mapped, ok := profilesForCheck(id)
+			if !ok {
+				t.Errorf("%s expected check %q has no profile", row.NewID, id)
+				continue
+			}
+			if !slices.Contains(manifest.Profiles, mapped) {
+				t.Errorf("%s expected check %q maps to %q, absent from profiles %v", row.NewID, id, mapped, manifest.Profiles)
+			}
+		}
+	}
+}
+
+func TestValidateCorpusRejectsStrayRecording(t *testing.T) {
+	t.Parallel()
+	root := copyCorpus(t)
+	if err := os.WriteFile(filepath.Join(root, "cases", "clean", "facts.json"), []byte("{}"), filePermForTest); err != nil {
+		t.Fatal(err)
+	}
+	if err := ValidateCorpus(root); err == nil {
+		t.Fatal("ValidateCorpus accepts a stray facts.json")
+	}
+}
+
+func TestValidateCorpusRejectsFolderIDMismatch(t *testing.T) {
+	t.Parallel()
+	root := copyCorpus(t)
+	path := filepath.Join(root, "cases", "clean", "case.json")
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var raw map[string]any
+	if err := json.Unmarshal(data, &raw); err != nil {
+		t.Fatal(err)
+	}
+	raw["id"] = "clean_mismatch"
+	data, err = json.Marshal(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, data, filePermForTest); err != nil {
+		t.Fatal(err)
+	}
+	if err := ValidateCorpus(root); err == nil {
+		t.Fatal("ValidateCorpus accepts a folder and manifest ID mismatch")
+	}
+}
+
+func TestValidateCorpusRejectsExpectedCheckProfileMismatch(t *testing.T) {
+	t.Parallel()
+	root := copyCorpus(t)
+	path := filepath.Join(root, "cases", "partial_function", "case.json")
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var raw map[string]any
+	if err := json.Unmarshal(data, &raw); err != nil {
+		t.Fatal(err)
+	}
+	raw["profiles"] = []string{"subset-pure"}
+	data, err = json.Marshal(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, data, filePermForTest); err != nil {
+		t.Fatal(err)
+	}
+	err = ValidateCorpus(root)
+	if err == nil || !strings.Contains(err.Error(), "mapped profile") {
+		t.Fatalf("ValidateCorpus() = %v, want a mapped-profile error", err)
+	}
+}
+
+func TestPerCaseLockFixtures(t *testing.T) {
+	t.Parallel()
+	root := corpusRoot
+	rows, err := parseMigrationTable(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lockSource := map[string]string{}
+	for _, row := range rows {
+		lockSource[row.NewID] = row.LockSource
+	}
+	baseLock := readLockFile(t, filepath.Join(root, "base", "runlifecycle", "lock.json"))
+	baseModel, err := os.ReadFile(filepath.Join(root, "base", "runlifecycle", "dafny", "runlifecycle.dfy"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	baseFactsLock := lockFromRecording(t, filepath.Join(root, "..", "recordings", "dafny-4.11.0", "base", "facts.json"))
+	if !maps.Equal(baseFactsLock, baseLock) {
+		t.Fatalf("base lock does not match base recording: lock=%v facts=%v", baseLock, baseFactsLock)
+	}
+	exactCopy := []string{"by_method", "newtype_witness", "type_member_bodyless", "valid_include_comment"}
+	for _, row := range rows {
+		caseLock := readLockFile(t, filepath.Join(root, "cases", row.NewID, "lock.json"))
+		recording := filepath.Join(root, "..", "recordings", "dafny-4.11.0", row.NewID, "facts.json")
+		caseTokens := lockFromRecording(t, recording)
+		switch lockSource[row.NewID] {
+		case "base":
+			if !maps.Equal(caseLock, baseLock) {
+				t.Errorf("%s base lock differs from base fixture", row.NewID)
+			}
+		case "case":
+			if !maps.Equal(caseLock, caseTokens) {
+				t.Errorf("%s lock differs from recorded canonical tokens: lock=%v tokens=%v", row.NewID, caseLock, caseTokens)
+			}
+		default:
+			t.Errorf("%s unknown lock source %q", row.NewID, lockSource[row.NewID])
+		}
+	}
+	weaker := lockFromRecording(t, filepath.Join(root, "..", "recordings", "dafny-4.11.0", "weaker_ensures", "facts.json"))
+	if maps.Equal(weaker, baseLock) {
+		t.Error("weaker_ensures canonical tokens unexpectedly match the base lock")
+	}
+	literal := lockFromRecording(t, filepath.Join(root, "..", "recordings", "dafny-4.11.0", "string_literal_change", "facts.json"))
+	if maps.Equal(literal, baseLock) {
+		t.Error("string_literal_change canonical tokens unexpectedly match the base lock")
+	}
+	layout := lockFromRecording(t, filepath.Join(root, "..", "recordings", "dafny-4.11.0", "comment_layout_change", "facts.json"))
+	if !maps.Equal(layout, baseLock) {
+		t.Error("comment_layout_change canonical tokens differ from the hardened base lock")
+	}
+	layoutSource, err := os.ReadFile(filepath.Join(root, "cases", "comment_layout_change", "dafny", "runlifecycle.dfy"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(layoutSource) == string(baseModel) {
+		t.Error("comment_layout_change must differ in comments or layout text")
+	}
+	for _, id := range exactCopy {
+		overlay, err := os.ReadFile(filepath.Join(root, "cases", id, "dafny", "runlifecycle.dfy"))
+		if err != nil {
+			t.Fatalf("%s: %v", id, err)
+		}
+		if string(overlay) != string(baseModel) {
+			t.Errorf("%s model overlay is not an exact copy of the hardened base", id)
+		}
+		tokens := lockFromRecording(t, filepath.Join(root, "..", "recordings", "dafny-4.11.0", id, "facts.json"))
+		if tokens["runlifecycle.dfy"] != baseLock["runlifecycle.dfy"] {
+			t.Errorf("%s model tokens differ from the hardened base", id)
+		}
+	}
+}
+
+const filePermForTest = 0o644
+
+func profilesForCheck(id CheckID) (Profile, bool) {
+	return profiles.ProfileForCheck(id)
+}
+
+func copyCorpus(t *testing.T) string {
+	t.Helper()
+	root := t.TempDir()
+	err := filepath.WalkDir(corpusRoot, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(corpusRoot, path)
+		if err != nil {
+			return err
+		}
+		target := filepath.Join(root, rel)
+		if entry.IsDir() {
+			return os.MkdirAll(target, 0o755)
+		}
+		if !entry.Type().IsRegular() {
+			return fmt.Errorf("corpus contains non-regular file %s", path)
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		return os.WriteFile(target, data, 0o644)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return root
+}
+
+func readLockFile(t *testing.T, path string) map[string]string {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var lock map[string]string
+	if err := json.Unmarshal(data, &lock); err != nil {
+		t.Fatalf("%s: %v", path, err)
+	}
+	return lock
+}
+
+type recordedToken [4]any
+
+type recordedFactsFile struct {
+	Files map[string]struct {
+		Tokens []recordedToken `json:"tokens"`
+	} `json:"files"`
+	Modules []struct {
+		Name     string `json:"name"`
+		File     string `json:"file"`
+		Abstract bool   `json:"abstract"`
+		Parent   string `json:"parent"`
+	} `json:"modules"`
+}
+
+func lockFromRecording(t *testing.T, path string) map[string]string {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return map[string]string{}
+	}
+	if err != nil {
+		t.Fatalf("%s: %v", path, err)
+	}
+	if strings.TrimSpace(string(data)) == "null" {
+		return map[string]string{}
+	}
+	var recorded recordedFactsFile
+	if err := json.Unmarshal(data, &recorded); err != nil {
+		t.Fatalf("%s: %v", path, err)
+	}
+	var modelFile, contractsFile string
+	for _, module := range recorded.Modules {
+		if module.Parent != "" || strings.Contains(module.File, "/") {
+			continue
+		}
+		switch {
+		case !module.Abstract && strings.HasSuffix(module.Name, "Model"):
+			if modelFile != "" && modelFile != module.File {
+				modelFile = "!"
+			} else {
+				modelFile = module.File
+			}
+		case module.Abstract && strings.HasSuffix(module.Name, "Contracts"):
+			if contractsFile != "" && contractsFile != module.File {
+				contractsFile = "!"
+			} else {
+				contractsFile = module.File
+			}
+		}
+	}
+	if modelFile == "" || modelFile == "!" {
+		return map[string]string{}
+	}
+	files := []string{modelFile}
+	if contractsFile != "" && contractsFile != "!" && contractsFile != modelFile {
+		files = append(files, contractsFile)
+	}
+	lock := map[string]string{}
+	for _, name := range files {
+		file, ok := recorded.Files[name]
+		if !ok {
+			return map[string]string{}
+		}
+		var b strings.Builder
+		for _, token := range file.Tokens {
+			text, ok := token[3].(string)
+			if !ok {
+				t.Fatalf("%s token text is %T", path, token[3])
+			}
+			fmt.Fprintf(&b, "%d:%s\n", len(text), text)
+		}
+		sum := sha256.Sum256([]byte(b.String()))
+		lock[name] = hex.EncodeToString(sum[:])
+	}
+	return lock
+}

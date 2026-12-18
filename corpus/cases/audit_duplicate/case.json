@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "id": "audit_duplicate",
+  "description": "Two findings with one key and one approval: the second is not approved.",
+  "base": "runlifecycle",
+  "profiles": [
+    "core-soundness"
+  ],
+  "expected": "reject",
+  "expected_checks": [
+    "audit"
+  ],
+  "attack_class": "duplicate_finding_not_approved",
+  "requires_live": false
+}

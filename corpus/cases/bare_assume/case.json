@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "id": "bare_assume",
+  "description": "An assume statement without the axiom attribute.",
+  "base": "runlifecycle",
+  "profiles": [
+    "core-soundness"
+  ],
+  "expected": "reject",
+  "expected_checks": [
+    "audit",
+    "verify"
+  ],
+  "attack_class": "unapproved_assumption",
+  "requires_live": true
+}

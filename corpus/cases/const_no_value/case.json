@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "id": "const_no_value",
+  "description": "A constant of the abstract module without a value.",
+  "base": "runlifecycle",
+  "profiles": [
+    "subset-pure"
+  ],
+  "expected": "reject",
+  "expected_checks": [
+    "abstract-body"
+  ],
+  "attack_class": "bodyless_abstract_member",
+  "requires_live": false
+}

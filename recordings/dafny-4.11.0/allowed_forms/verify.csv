@@ -1,0 +1,7 @@
+TestResult.DisplayName,TestResult.Outcome
+Helper.Lam (correctness),Passed
+Helper.M (correctness),Passed
+Helper.MatchClause (correctness),Passed
+RunLifecycleContracts.StepWitness (correctness),Passed
+RunLifecycleModel.CriterionWitness (correctness),Passed
+RunLifecycleModel.NextKeepsCancelledNeverDone (correctness),Passed

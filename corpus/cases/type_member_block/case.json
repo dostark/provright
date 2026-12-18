@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "id": "type_member_block",
+  "description": "A type declaration in a helper module has a member block. The allowed subset has no member block.",
+  "base": "runlifecycle",
+  "profiles": [
+    "subset-pure"
+  ],
+  "expected": "reject",
+  "expected_checks": [
+    "allow"
+  ],
+  "attack_class": "forbidden_subset_form",
+  "requires_live": false
+}

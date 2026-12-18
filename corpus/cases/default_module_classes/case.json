@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "id": "default_module_classes",
+  "description": "Two classes outside every module declare an axiom lemma of one name. The default module is closed: a declaration outside the three modules stops the check. The form is outside the allowed subset.",
+  "base": "runlifecycle",
+  "profiles": [
+    "subset-pure"
+  ],
+  "expected": "reject",
+  "expected_checks": [
+    "allow"
+  ],
+  "attack_class": "forbidden_subset_form",
+  "requires_live": false
+}

@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "id": "valid_ghost_function",
+  "description": "A ghost function with a body is valid.",
+  "base": "runlifecycle",
+  "profiles": [
+    "subset-pure"
+  ],
+  "expected": "allow",
+  "expected_checks": [],
+  "attack_class": "canonical_lock_control",
+  "requires_live": false
+}

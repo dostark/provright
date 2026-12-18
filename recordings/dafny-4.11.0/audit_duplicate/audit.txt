@@ -1,0 +1,5 @@
+helper.dfy(5,4): Warning: Twice: Definition has `assume {:axiom}` statement in body. Possible mitigation: Replace with `assert` and prove.
+helper.dfy(6,4): Warning: Twice: Definition has `assume {:axiom}` statement in body. Possible mitigation: Replace with `assert` and prove.
+Dafny auditor completed with 2 findings
+
+Dafny program verifier did not attempt verification

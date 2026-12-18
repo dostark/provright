@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "id": "generic_shadow",
+  "description": "A witness over int cannot inhabit the empty subset type T of a non-generic method.",
+  "base": "runlifecycle",
+  "profiles": [
+    "core-soundness"
+  ],
+  "expected": "reject",
+  "expected_checks": [
+    "witness"
+  ],
+  "attack_class": "shadowed_type_parameter_escape",
+  "requires_live": false
+}

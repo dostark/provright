@@ -1,0 +1,5 @@
+TestResult.DisplayName,TestResult.Outcome
+Helper.Twice (correctness),Passed
+RunLifecycleContracts.StepWitness (correctness),Passed
+RunLifecycleModel.CriterionWitness (correctness),Passed
+RunLifecycleModel.NextKeepsCancelledNeverDone (correctness),Passed

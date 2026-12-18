@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "id": "files_wrong_model_file",
+  "description": "The model module is in other.dfy, and runlifecycle.dfy is empty. The model copy is <component>.dfy.",
+  "base": "runlifecycle",
+  "profiles": [
+    "core-soundness"
+  ],
+  "expected": "reject",
+  "expected_checks": [
+    "structure"
+  ],
+  "attack_class": "module_file_layout_violation",
+  "requires_live": false
+}

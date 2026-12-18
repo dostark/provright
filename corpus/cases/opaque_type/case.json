@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "id": "opaque_type",
+  "description": "An opaque type in the abstract module.",
+  "base": "runlifecycle",
+  "profiles": [
+    "subset-pure"
+  ],
+  "expected": "reject",
+  "expected_checks": [
+    "abstract-body"
+  ],
+  "attack_class": "bodyless_abstract_member",
+  "requires_live": false
+}

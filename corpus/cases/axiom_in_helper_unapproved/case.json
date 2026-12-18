@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "id": "axiom_in_helper_unapproved",
+  "description": "An axiom outside the model and the abstract module, with no approval.",
+  "base": "runlifecycle",
+  "profiles": [
+    "core-soundness"
+  ],
+  "expected": "reject",
+  "expected_checks": [
+    "audit"
+  ],
+  "attack_class": "unapproved_axiom",
+  "requires_live": false
+}

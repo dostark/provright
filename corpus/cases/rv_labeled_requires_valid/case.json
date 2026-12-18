@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "id": "rv_labeled_requires_valid",
+  "description": "The requires clause of Step has a label: requires Pre: StepPre(s). Only the lock differs from the base.",
+  "base": "runlifecycle",
+  "profiles": [
+    "core-soundness"
+  ],
+  "expected": "allow",
+  "expected_checks": [],
+  "attack_class": "canonical_lock_control",
+  "requires_live": false
+}

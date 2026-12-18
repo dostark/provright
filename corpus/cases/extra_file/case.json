@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "id": "extra_file",
+  "description": "A project file in the dafny folder.",
+  "base": "runlifecycle",
+  "profiles": [
+    "subset-pure"
+  ],
+  "expected": "reject",
+  "expected_checks": [
+    "folder"
+  ],
+  "attack_class": "non_dafny_folder_entry",
+  "requires_live": false
+}

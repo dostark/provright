@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "id": "expect_stmt",
+  "description": "An expect statement in a helper file.",
+  "base": "runlifecycle",
+  "profiles": [
+    "subset-pure"
+  ],
+  "expected": "reject",
+  "expected_checks": [
+    "token"
+  ],
+  "attack_class": "forbidden_entry_statement",
+  "requires_live": false
+}

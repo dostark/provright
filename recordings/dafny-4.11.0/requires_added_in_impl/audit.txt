@@ -1,0 +1,2 @@
+runlifecycle_impl.dfy(5,15): Error: a refining method is not allowed to add preconditions
+1 resolution/type errors detected in the_program

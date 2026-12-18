@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "id": "witness_bodyless",
+  "description": "A bodyless witness is an axiom in contracts mode: no verification row.",
+  "base": "runlifecycle",
+  "profiles": [
+    "core-soundness",
+    "subset-pure"
+  ],
+  "expected": "reject",
+  "expected_checks": [
+    "abstract-body",
+    "witness",
+    "witness-proof"
+  ],
+  "attack_class": "bodyless_witness_escape",
+  "requires_live": false
+}

@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "id": "witness_with_param",
+  "description": "The witness takes a parameter and a requires clause.",
+  "base": "runlifecycle",
+  "profiles": [
+    "core-soundness"
+  ],
+  "expected": "reject",
+  "expected_checks": [
+    "witness"
+  ],
+  "attack_class": "parameterized_witness_escape",
+  "requires_live": false
+}

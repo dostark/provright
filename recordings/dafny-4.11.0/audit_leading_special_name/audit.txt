@@ -1,0 +1,5 @@
+helper.dfy(2,17): Warning: 'Fact: Declaration has explicit `{:axiom}` attribute. Possible mitigation: Provide a proof or test.
+helper.dfy(4,17): Warning: ?Fact: Declaration has explicit `{:axiom}` attribute. Possible mitigation: Provide a proof or test.
+Dafny auditor completed with 2 findings
+
+Dafny program verifier did not attempt verification

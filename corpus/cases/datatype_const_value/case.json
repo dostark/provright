@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "id": "datatype_const_value",
+  "description": "A datatype member block with a constant that has a value. The form is outside the allowed subset.",
+  "base": "runlifecycle",
+  "profiles": [
+    "subset-pure"
+  ],
+  "expected": "reject",
+  "expected_checks": [
+    "allow"
+  ],
+  "attack_class": "forbidden_subset_form",
+  "requires_live": false
+}

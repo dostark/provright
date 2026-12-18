@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "id": "contracts_mode_stray_go",
+  "description": "A component with no refining module holds a Go file beside its dafny folder. No translation is compared with it.",
+  "base": "runlifecycle",
+  "profiles": [
+    "codegen-go"
+  ],
+  "expected": "reject",
+  "expected_checks": [
+    "generated"
+  ],
+  "attack_class": "stray_component_file",
+  "requires_live": true
+}

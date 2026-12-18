@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "id": "audit_leading_special_name",
+  "description": "Two approved axiom lemmas have names that start with an apostrophe and a question mark. The audit parser reads those names, so each approval matches its finding.",
+  "base": "runlifecycle",
+  "profiles": [
+    "core-soundness"
+  ],
+  "expected": "allow",
+  "expected_checks": [],
+  "attack_class": "valid_control",
+  "requires_live": false
+}

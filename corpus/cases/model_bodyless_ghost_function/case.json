@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "id": "model_bodyless_ghost_function",
+  "description": "A ghost function with no body and no ensures clause in the model module. It is uninterpreted and adds no axiom, so only the lock changes: the body rule covers the abstract module.",
+  "base": "runlifecycle",
+  "profiles": [
+    "subset-pure"
+  ],
+  "expected": "allow",
+  "expected_checks": [],
+  "attack_class": "model_lock_change",
+  "requires_live": false
+}

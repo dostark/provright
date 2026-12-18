@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "id": "nonmember_braces",
+  "description": "Set and map displays, a match expression and a lambda in the abstract module.",
+  "base": "runlifecycle",
+  "profiles": [
+    "subset-pure"
+  ],
+  "expected": "allow",
+  "expected_checks": [],
+  "attack_class": "canonical_lock_control",
+  "requires_live": false
+}

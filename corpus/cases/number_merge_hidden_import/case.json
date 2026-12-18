@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "id": "number_merge_hidden_import",
+  "description": "The abstract module imports an abstract helper module through an import keyword right after a number, and the helper's bodyless lemma proves a false precondition. The abstract module of the contracts is the only abstract module.",
+  "base": "runlifecycle",
+  "profiles": [
+    "core-soundness"
+  ],
+  "expected": "reject",
+  "expected_checks": [
+    "structure"
+  ],
+  "attack_class": "scanner_number_merge_escape",
+  "requires_live": false
+}

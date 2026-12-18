@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "id": "structure_model_name",
+  "description": "The model module does not carry the abstract module's prefix.",
+  "base": "runlifecycle",
+  "profiles": [
+    "core-soundness"
+  ],
+  "expected": "reject",
+  "expected_checks": [
+    "structure"
+  ],
+  "attack_class": "module_name_mismatch",
+  "requires_live": false
+}

@@ -1,0 +1,8 @@
+[
+  {
+    "file": "helper.dfy",
+    "declaration": "Helper.Twice",
+    "kind": "Definition has `assume {:axiom}` statement in body.",
+    "reason": "pending"
+  }
+]

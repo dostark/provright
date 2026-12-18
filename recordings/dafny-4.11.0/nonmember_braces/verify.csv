@@ -1,0 +1,5 @@
+TestResult.DisplayName,TestResult.Outcome
+RunLifecycleContracts.Braces (correctness),Passed
+RunLifecycleContracts.StepWitness (correctness),Passed
+RunLifecycleModel.CriterionWitness (correctness),Passed
+RunLifecycleModel.NextKeepsCancelledNeverDone (correctness),Passed

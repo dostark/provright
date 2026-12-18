@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "id": "attributed_class_witness",
+  "description": "A class of the abstract module with an attribute holds a method and its witness lemma. The form is outside the allowed subset.",
+  "base": "runlifecycle",
+  "profiles": [
+    "subset-pure"
+  ],
+  "expected": "reject",
+  "expected_checks": [
+    "allow"
+  ],
+  "attack_class": "forbidden_subset_form",
+  "requires_live": false
+}

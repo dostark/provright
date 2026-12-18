@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "id": "files_renamed_modules",
+  "description": "The model and abstract modules are FooModel and FooContracts in the folder of component runlifecycle. The modules are named after the component.",
+  "base": "runlifecycle",
+  "profiles": [
+    "core-soundness"
+  ],
+  "expected": "reject",
+  "expected_checks": [
+    "structure"
+  ],
+  "attack_class": "module_name_mismatch",
+  "requires_live": false
+}

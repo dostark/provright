@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "id": "match_brace_clause",
+  "description": "A lemma with a match block in its ensures clause and a body.",
+  "base": "runlifecycle",
+  "profiles": [
+    "subset-pure"
+  ],
+  "expected": "allow",
+  "expected_checks": [],
+  "attack_class": "valid_control",
+  "requires_live": false
+}

@@ -30,3 +30,58 @@ Build the fact extractor plugin against the pinned Dafny 4.11.0 installation:
 dotnet build plugin/FormalGateFacts.csproj -c Release \
   -p:DafnyHome="$HOME/.local/dafny/current" -o .build/formalgate-plugin
 ```
+
+## Corpus
+
+The portable corpus lives under `corpus/` and contains no version-specific recordings:
+
+```text
+corpus/
+├── MIGRATION.md
+├── base/runlifecycle/
+│   ├── dafny/runlifecycle.dfy
+│   ├── dafny/runlifecycle_contracts.dfy
+│   └── lock.json
+└── cases/<case-id>/
+    ├── case.json
+    ├── lock.json
+    ├── approved.json          # optional; materialization defaults to []
+    ├── dafny/                 # optional regular overlay files
+    └── tree/                  # optional generated Go tree fixture
+```
+
+The source checkout includes `corpus/go.mod` as a Go module boundary so fixture `.go` trees are
+not scanned by the repository's `go test ./...`; release corpus archives contain only `base/`,
+`cases/`, and `MIGRATION.md`. Dafny-version-specific snapshots (`facts.json`, `verify.csv`,
+`audit.txt`) live under `recordings/dafny-4.11.0/<case-id>/` and never inside `corpus/`.
+
+`case.json` uses the strict `CaseManifest` schema: `schema_version: 1`, an ID matching the
+case folder, a non-blank description/attack class, a base fixture, a non-empty unique profile
+set, a closed `allow`/`reject` verdict, sorted unique `expected_checks` (empty iff allow), and
+derived `requires_live` (`expected_checks` intersects `version`, `verify`, `generated`). An
+optional `symlink` declares a safe single `.dfy` name and clean relative target created only
+during materialization.
+
+Every case carries `lock.json`; `approved.json` is optional. `MIGRATION.md` records the 1:1
+mapping of all 118 original cases with original `want`, verdict, exact expected checks,
+profiles, attack class, lock source, and notes. Base-model overlays were rebased onto the
+hardened base (`Init`, `Next`, and `CancelledNeverDone` are ghost; `CancelledNeverDone` proves
+absorbing cancellation). `lock_source: base` applies to `weaker_ensures`,
+`string_literal_change`, and `comment_layout_change`, whose materialized lock is the base
+fixture. Every other case uses `lock_source: case` and removes `lock` after matching the
+materialized model/contracts canonical token digests.
+
+| CheckID | Profile |
+| --- | --- |
+| `structure`, `witness`, `verify`, `witness-proof`, `audit`, `approval`, `version` | `core-soundness` |
+| `lock` | `lock-canonicalization` |
+| `allow`, `folder`, `include`, `import`, `token`, `abstract-body` | `subset-pure` |
+| `generated` | `codegen-go` |
+
+`ValidateCorpus` enforces the exact layout, strict decoders, closed enums, profile/check
+consistency, safe lock/approval shapes, MIGRATION table agreement, and absence of stray
+recordings or non-regular entries. Run the corpus tests with:
+
+```bash
+go test ./internal/corpus ./internal/gate
+```

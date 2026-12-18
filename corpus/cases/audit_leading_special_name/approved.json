@@ -1,0 +1,14 @@
+[
+  {
+    "file": "helper.dfy",
+    "declaration": "Helper.'Fact",
+    "kind": "Declaration has explicit `{:axiom}` attribute.",
+    "reason": "an external fact"
+  },
+  {
+    "file": "helper.dfy",
+    "declaration": "Helper.?Fact",
+    "kind": "Declaration has explicit `{:axiom}` attribute.",
+    "reason": "an external fact"
+  }
+]

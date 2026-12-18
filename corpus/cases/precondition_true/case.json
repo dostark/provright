@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "id": "precondition_true",
+  "description": "A method whose precondition is the literal true, with no StepPre predicate and no StepWitness lemma. Every method names its predicate and its witness, a precondition of true too.",
+  "base": "runlifecycle",
+  "profiles": [
+    "core-soundness"
+  ],
+  "expected": "reject",
+  "expected_checks": [
+    "witness",
+    "witness-proof"
+  ],
+  "attack_class": "precondition_shape_escape",
+  "requires_live": false
+}

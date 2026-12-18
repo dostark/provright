@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "id": "generated_stale",
+  "description": "The committed Go tree differs from a fresh translation.",
+  "base": "runlifecycle",
+  "profiles": [
+    "codegen-go"
+  ],
+  "expected": "reject",
+  "expected_checks": [
+    "generated"
+  ],
+  "attack_class": "stale_generated_tree",
+  "requires_live": true
+}

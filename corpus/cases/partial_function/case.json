@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "id": "partial_function",
+  "description": "A compiled function with an impossible precondition escapes method witnesses.",
+  "base": "runlifecycle",
+  "profiles": [
+    "core-soundness"
+  ],
+  "expected": "reject",
+  "expected_checks": [
+    "structure"
+  ],
+  "attack_class": "vacuous_precondition",
+  "requires_live": false
+}

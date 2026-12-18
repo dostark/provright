@@ -1,0 +1,4 @@
+runlifecycle_contracts.dfy(10,9): Warning: Step: Method may not terminate (uses `decreases *`). Possible mitigation: Provide a valid `decreases` clause.
+Dafny auditor completed with 1 findings
+
+Dafny program verifier did not attempt verification

@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "id": "trait_default_class_extends",
+  "description": "A trait method with a default body and its witness, and a class extending the trait. The form is outside the allowed subset.",
+  "base": "runlifecycle",
+  "profiles": [
+    "subset-pure"
+  ],
+  "expected": "reject",
+  "expected_checks": [
+    "allow"
+  ],
+  "attack_class": "forbidden_subset_form",
+  "requires_live": false
+}

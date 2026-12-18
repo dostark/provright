@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "id": "generic_constraint_mismatch",
+  "description": "Step constrains T with (==) while StepPre leaves T unconstrained, so their type-parameter domains differ.",
+  "base": "runlifecycle",
+  "profiles": [
+    "core-soundness"
+  ],
+  "expected": "reject",
+  "expected_checks": [
+    "witness"
+  ],
+  "attack_class": "generic_domain_mismatch",
+  "requires_live": false
+}

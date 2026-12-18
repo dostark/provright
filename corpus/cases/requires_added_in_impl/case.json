@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "id": "requires_added_in_impl",
+  "description": "The refining module adds a requires clause.",
+  "base": "runlifecycle",
+  "profiles": [
+    "core-soundness"
+  ],
+  "expected": "reject",
+  "expected_checks": [
+    "audit",
+    "verify",
+    "witness-proof"
+  ],
+  "attack_class": "refinement_precondition_escape",
+  "requires_live": true
+}

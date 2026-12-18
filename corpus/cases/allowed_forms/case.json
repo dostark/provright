@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "id": "allowed_forms",
+  "description": "Allowed subset features: ghost const, generic types and functions, subset witness, set and map displays, match and lambda in clauses and bodies, clauses, attributes on params and returns, and decreases.",
+  "base": "runlifecycle",
+  "profiles": [
+    "subset-pure"
+  ],
+  "expected": "allow",
+  "expected_checks": [],
+  "attack_class": "valid_subset_forms_control",
+  "requires_live": false
+}

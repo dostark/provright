@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "id": "audit_nonascii_boundary",
+  "description": "An approved {:axiom} lemma follows ten characters outside the Basic Multilingual Plane on the line of its one-line module. Dafny counts columns in UTF-16 code units.",
+  "base": "runlifecycle",
+  "profiles": [
+    "core-soundness"
+  ],
+  "expected": "allow",
+  "expected_checks": [],
+  "attack_class": "valid_control",
+  "requires_live": false
+}

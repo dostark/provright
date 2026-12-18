@@ -1,0 +1,18 @@
+{
+  "schema_version": 1,
+  "id": "pre_bodyless",
+  "description": "A bodyless precondition predicate makes the witness unprovable.",
+  "base": "runlifecycle",
+  "profiles": [
+    "core-soundness",
+    "subset-pure"
+  ],
+  "expected": "reject",
+  "expected_checks": [
+    "abstract-body",
+    "verify",
+    "witness-proof"
+  ],
+  "attack_class": "bodyless_predecessor_escape",
+  "requires_live": true
+}

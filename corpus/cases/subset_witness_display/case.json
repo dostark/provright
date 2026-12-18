@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "id": "subset_witness_display",
+  "description": "A subset type whose witness is a set display: the rebraces are not a member block.",
+  "base": "runlifecycle",
+  "profiles": [
+    "subset-pure"
+  ],
+  "expected": "allow",
+  "expected_checks": [],
+  "attack_class": "canonical_lock_control",
+  "requires_live": false
+}

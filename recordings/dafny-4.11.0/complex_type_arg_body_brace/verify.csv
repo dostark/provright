@@ -1,0 +1,6 @@
+TestResult.DisplayName,TestResult.Outcome
+RunLifecycleContracts.ArrowClause (correctness),Passed
+RunLifecycleContracts.StepWitness (correctness),Passed
+RunLifecycleContracts.TupleClause (correctness),Passed
+RunLifecycleModel.CriterionWitness (correctness),Passed
+RunLifecycleModel.NextKeepsCancelledNeverDone (correctness),Passed

@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "id": "include_outside",
+  "description": "A helper file includes a file outside the dafny folder that holds an axiom. dafny audit does not report it. The included file also stands beside the dafny folder of a component with no refining module.",
+  "base": "runlifecycle",
+  "profiles": [
+    "subset-pure",
+    "codegen-go"
+  ],
+  "expected": "reject",
+  "expected_checks": [
+    "generated",
+    "include"
+  ],
+  "attack_class": "out_of_folder_include",
+  "requires_live": true
+}

@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "id": "files_same_file",
+  "description": "The model and the abstract module share one file and the abstract module's file is empty. Each role module is the only module of its file.",
+  "base": "runlifecycle",
+  "profiles": [
+    "core-soundness"
+  ],
+  "expected": "reject",
+  "expected_checks": [
+    "structure"
+  ],
+  "attack_class": "module_file_layout_violation",
+  "requires_live": false
+}

@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "id": "char_quote",
+  "description": "A character literal with an escaped quote.",
+  "base": "runlifecycle",
+  "profiles": [
+    "subset-pure"
+  ],
+  "expected": "allow",
+  "expected_checks": [],
+  "attack_class": "canonical_lock_control",
+  "requires_live": false
+}

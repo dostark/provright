@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "id": "parenthesized_pre",
+  "description": "The requires clause is one parenthesized call of StepPre.",
+  "base": "runlifecycle",
+  "profiles": [
+    "core-soundness"
+  ],
+  "expected": "allow",
+  "expected_checks": [],
+  "attack_class": "canonical_lock_control",
+  "requires_live": false
+}

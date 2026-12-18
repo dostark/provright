@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "id": "clean_refining",
+  "description": "The base component with a refining module and its committed Go tree.",
+  "base": "runlifecycle",
+  "profiles": [
+    "core-soundness",
+    "lock-canonicalization",
+    "subset-pure",
+    "codegen-go"
+  ],
+  "expected": "allow",
+  "expected_checks": [],
+  "attack_class": "valid_refining_control",
+  "requires_live": false
+}

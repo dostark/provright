@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "id": "contract_refines_helper",
+  "description": "The abstract module refines an abstract helper module in an unlocked file whose bodyless lemma proves false, so the witness proves a false precondition. The model and the abstract module refine no module.",
+  "base": "runlifecycle",
+  "profiles": [
+    "core-soundness"
+  ],
+  "expected": "reject",
+  "expected_checks": [
+    "structure"
+  ],
+  "attack_class": "unlocked_refinement",
+  "requires_live": false
+}

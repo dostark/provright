@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "id": "contracts_include_helper",
+  "description": "The contracts file includes a helper file besides the model copy.",
+  "base": "runlifecycle",
+  "profiles": [
+    "subset-pure"
+  ],
+  "expected": "reject",
+  "expected_checks": [
+    "include"
+  ],
+  "attack_class": "out_of_role_include",
+  "requires_live": false
+}

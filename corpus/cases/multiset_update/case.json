@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "id": "multiset_update",
+  "description": "The pinned Go runtime loses high bits when comparing these multiplicities.",
+  "base": "runlifecycle",
+  "profiles": [
+    "subset-pure"
+  ],
+  "expected": "reject",
+  "expected_checks": [
+    "allow"
+  ],
+  "attack_class": "forbidden_subset_form",
+  "requires_live": false
+}

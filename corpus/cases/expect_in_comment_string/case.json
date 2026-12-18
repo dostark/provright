@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "id": "expect_in_comment_string",
+  "description": "Forbidden words in comments and strings are not tokens.",
+  "base": "runlifecycle",
+  "profiles": [
+    "subset-pure"
+  ],
+  "expected": "allow",
+  "expected_checks": [],
+  "attack_class": "comment_and_string_token_control",
+  "requires_live": false
+}

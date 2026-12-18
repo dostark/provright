@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "id": "module_attribute",
+  "description": "A module carries the allowed attribute {:trigger} between the keyword and its name.",
+  "base": "runlifecycle",
+  "profiles": [
+    "subset-pure"
+  ],
+  "expected": "allow",
+  "expected_checks": [],
+  "attack_class": "valid_control",
+  "requires_live": false
+}

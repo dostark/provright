@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "id": "default_import",
+  "description": "An import outside every module, in a file of its own: the default module is empty. The form is outside the allowed subset.",
+  "base": "runlifecycle",
+  "profiles": [
+    "subset-pure"
+  ],
+  "expected": "reject",
+  "expected_checks": [
+    "allow"
+  ],
+  "attack_class": "forbidden_subset_form",
+  "requires_live": false
+}

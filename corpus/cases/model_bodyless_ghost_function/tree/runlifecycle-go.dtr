@@ -1,0 +1,14 @@
+file_format_version = "1.0"
+dafny_version = "4.11.0.0"
+[options_by_module.RunLifecycleModel]
+go-module-name = "example.com/formal/internal/verified/runlifecycle"
+legacy-module-names = false
+rust-sync = false
+[options_by_module.RunLifecycleContracts]
+go-module-name = "example.com/formal/internal/verified/runlifecycle"
+legacy-module-names = false
+rust-sync = false
+[options_by_module.RunLifecycleImpl]
+go-module-name = "example.com/formal/internal/verified/runlifecycle"
+legacy-module-names = false
+rust-sync = false

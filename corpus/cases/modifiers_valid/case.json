@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "id": "modifiers_valid",
+  "description": "Opaque function, twostate lemma and least and greatest predicates with bodies. The form is outside the allowed subset.",
+  "base": "runlifecycle",
+  "profiles": [
+    "subset-pure"
+  ],
+  "expected": "reject",
+  "expected_checks": [
+    "allow"
+  ],
+  "attack_class": "forbidden_subset_form",
+  "requires_live": false
+}

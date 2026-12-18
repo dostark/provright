@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "id": "number_merge_import_plain",
+  "description": "The abstract module imports a plain helper module through an import keyword right after a number. Dafny scans a number and the keyword, and so does the gate, so the import rule sees the import.",
+  "base": "runlifecycle",
+  "profiles": [
+    "subset-pure"
+  ],
+  "expected": "reject",
+  "expected_checks": [
+    "import"
+  ],
+  "attack_class": "out_of_role_import",
+  "requires_live": false
+}

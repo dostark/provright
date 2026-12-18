@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "id": "impl_bodyless_ghost_function",
+  "description": "A ghost function with no body and no ensures clause in the refining module. It is uninterpreted and adds no axiom, and its proofs cannot use a meaning for it.",
+  "base": "runlifecycle",
+  "profiles": [
+    "core-soundness",
+    "codegen-go"
+  ],
+  "expected": "allow",
+  "expected_checks": [],
+  "attack_class": "impl_ghost_control",
+  "requires_live": false
+}

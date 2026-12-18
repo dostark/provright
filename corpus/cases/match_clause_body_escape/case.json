@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "id": "match_clause_body_escape",
+  "description": "A bodyless lemma of the abstract module has a match block in its ensures clause, and the witness uses it to prove a false precondition. The match block is not the body.",
+  "base": "runlifecycle",
+  "profiles": [
+    "subset-pure"
+  ],
+  "expected": "reject",
+  "expected_checks": [
+    "abstract-body"
+  ],
+  "attack_class": "bodyless_abstract_member",
+  "requires_live": false
+}

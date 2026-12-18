@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "id": "rv_pre_uninhabited_param_escape",
+  "description": "Step takes a parameter of an empty subset type that it does not pass to StepPre, so its ensures false holds vacuously.",
+  "base": "runlifecycle",
+  "profiles": [
+    "core-soundness"
+  ],
+  "expected": "reject",
+  "expected_checks": [
+    "witness"
+  ],
+  "attack_class": "witness_escape",
+  "requires_live": false
+}

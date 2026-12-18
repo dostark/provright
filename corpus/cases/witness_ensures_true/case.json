@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "id": "witness_ensures_true",
+  "description": "The witness proves true, not the precondition.",
+  "base": "runlifecycle",
+  "profiles": [
+    "core-soundness"
+  ],
+  "expected": "reject",
+  "expected_checks": [
+    "witness"
+  ],
+  "attack_class": "weak_witness",
+  "requires_live": false
+}

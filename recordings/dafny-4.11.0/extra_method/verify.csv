@@ -1,0 +1,6 @@
+TestResult.DisplayName,TestResult.Outcome
+RunLifecycleContracts.StepWitness (correctness),Passed
+RunLifecycleImpl.Step (correctness),Passed
+RunLifecycleImpl.UncontractedBypass (correctness),Passed
+RunLifecycleModel.CriterionWitness (correctness),Passed
+RunLifecycleModel.NextKeepsCancelledNeverDone (correctness),Passed

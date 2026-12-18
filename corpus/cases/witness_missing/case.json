@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "id": "witness_missing",
+  "description": "The abstract module has no witness lemma.",
+  "base": "runlifecycle",
+  "profiles": [
+    "core-soundness"
+  ],
+  "expected": "reject",
+  "expected_checks": [
+    "witness",
+    "witness-proof"
+  ],
+  "attack_class": "missing_witness",
+  "requires_live": false
+}

@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "id": "allow_lambda_reads",
+  "description": "A lambda in a method body has a reads clause. The word check reads bodies too. The form is outside the allowed subset.",
+  "base": "runlifecycle",
+  "profiles": [
+    "subset-pure"
+  ],
+  "expected": "reject",
+  "expected_checks": [
+    "allow"
+  ],
+  "attack_class": "forbidden_subset_form",
+  "requires_live": false
+}

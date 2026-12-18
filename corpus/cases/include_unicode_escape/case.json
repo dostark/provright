@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "id": "include_unicode_escape",
+  "description": "The abstract module includes the model copy through a string with a \\U escape. The include rule reads the file that Dafny resolved, which is the model copy, so only the lock differs from the base.",
+  "base": "runlifecycle",
+  "profiles": [
+    "subset-pure"
+  ],
+  "expected": "allow",
+  "expected_checks": [],
+  "attack_class": "canonical_lock_control",
+  "requires_live": false
+}

@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "id": "weaker_ensures",
+  "description": "A weaker ensures clause verifies; only the lock catches it.",
+  "base": "runlifecycle",
+  "profiles": [
+    "lock-canonicalization"
+  ],
+  "expected": "reject",
+  "expected_checks": [
+    "lock"
+  ],
+  "attack_class": "contract_weakening",
+  "requires_live": false
+}

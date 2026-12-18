@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "id": "symlink",
+  "description": "A symlink in the dafny folder.",
+  "base": "runlifecycle",
+  "profiles": [
+    "subset-pure"
+  ],
+  "expected": "reject",
+  "expected_checks": [
+    "folder"
+  ],
+  "attack_class": "symlinked_dafny_folder_entry",
+  "requires_live": false,
+  "symlink": {
+    "name": "alias.dfy",
+    "target": "runlifecycle.dfy"
+  }
+}

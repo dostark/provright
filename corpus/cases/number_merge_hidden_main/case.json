@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "id": "number_merge_hidden_main",
+  "description": "A method Main is hidden from the token scan because the number before method absorbs its letters into one number token. Dafny reads the number and the method keyword.",
+  "base": "runlifecycle",
+  "profiles": [
+    "subset-pure"
+  ],
+  "expected": "reject",
+  "expected_checks": [
+    "token"
+  ],
+  "attack_class": "hidden_entry_method",
+  "requires_live": false
+}

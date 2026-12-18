@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "id": "complex_type_arg_body_brace",
+  "description": "Lemmas whose ensures clauses end in generic type arguments with an arrow type and a tuple type have bodies. Only the lock differs from the base.",
+  "base": "runlifecycle",
+  "profiles": [
+    "subset-pure"
+  ],
+  "expected": "allow",
+  "expected_checks": [],
+  "attack_class": "canonical_lock_control",
+  "requires_live": false
+}
