@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The fact extractor of the formal-layer gate, a Dafny plugin. Build it against the pinned
+       Dafny install: dotnet build -p:DafnyHome=<dafny folder> -o <output>. -->
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <EnableDynamicLoading>true</EnableDynamicLoading>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="DafnyCore">
+      <HintPath>$(DafnyHome)/DafnyCore.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="Boogie.Core">
+      <HintPath>$(DafnyHome)/Boogie.Core.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="Boogie.BaseTypes">
+      <HintPath>$(DafnyHome)/Boogie.BaseTypes.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+</Project>
