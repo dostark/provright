@@ -50,34 +50,6 @@ func (_this *Default__) ParentTraits_() []*_dafny.TraitID {
 
 var _ _dafny.TraitOffspring = &Default__{}
 
-func (_static *CompanionStruct_Default___) Init(s State) bool {
-	return (s).Is_Pending()
-}
-func (_static *CompanionStruct_Default___) Next(s State, t State) bool {
-	var _source0 State = s
-	_ = _source0
-	{
-		if _source0.Is_Pending() {
-			return (t).Is_Running()
-		}
-	}
-	{
-		if _source0.Is_Running() {
-			return ((t).Is_Done()) || ((t).Is_Cancelled())
-		}
-	}
-	{
-		if _source0.Is_Cancelled() {
-			return (t).Is_Cancelled()
-		}
-	}
-	{
-		return false
-	}
-}
-func (_static *CompanionStruct_Default___) CancelledNeverDone(s State, t State) bool {
-	return !((s).Is_Cancelled()) || (!((t).Is_Done()))
-}
 func (_static *CompanionStruct_Default___) Label() _dafny.Sequence {
 	return _dafny.UnicodeSeqOfUtf8Bytes("run lifecycle")
 }

@@ -9,8 +9,9 @@
   "expected": "reject",
   "expected_checks": [
     "approval",
-    "audit"
+    "audit",
+    "verify"
   ],
   "attack_class": "unused_approval",
-  "requires_live": false
+  "requires_live": true
 }

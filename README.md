@@ -31,6 +31,19 @@ dotnet build plugin/FormalGateFacts.csproj -c Release \
   -p:DafnyHome="$HOME/.local/dafny/current" -o .build/formalgate-plugin
 ```
 
+## Reference gate and contradictory assumptions
+
+The reference gate passes `--warn-contradictory-assumptions` to `dafny verify` only when its
+warning mode is enabled, and never passes `--allow-warnings`. When enabled, warnings make
+verification fail, so the 119th corpus case `model_contradictory_lemma` rejects with the
+`verify` check while the 118 migrated cases retain their exact expected checks. Three migrated
+cases (`assume_in_witness`, `extra_method`, and `rv_pre_wrong_arg_escape`) gain `verify` from
+the warning mode, as recorded in `MIGRATION.md`.
+
+The corpus recordings are regenerated against pinned Dafny 4.11.0. Live tests read
+`DAFNYGATE_DAFNY` for the Dafny binary, `DAFNYGATE_PLUGIN` for the built
+`FormalGateFacts.dll`, and `DAFNYGATE_UPDATE=1` to rewrite recordings and tree fixtures.
+
 ## Corpus
 
 The portable corpus lives under `corpus/` and contains no version-specific recordings:

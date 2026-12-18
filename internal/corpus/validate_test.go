@@ -175,12 +175,12 @@ func TestValidateMigratedCorpus(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dirCount := 0
+	dirs := map[string]bool{}
 	for _, entry := range entries {
 		if !entry.IsDir() {
 			continue
 		}
-		dirCount++
+		dirs[entry.Name()] = true
 		data, err := os.ReadFile(filepath.Join(root, "cases", entry.Name(), "case.json"))
 		if err != nil {
 			t.Fatal(err)
@@ -193,8 +193,13 @@ func TestValidateMigratedCorpus(t *testing.T) {
 			seenProfiles[p] = true
 		}
 	}
-	if dirCount != len(migratedCaseIDs) {
-		t.Fatalf("case directories = %d, want %d", dirCount, len(migratedCaseIDs))
+	for _, id := range migratedCaseIDs {
+		if !dirs[id] {
+			t.Fatalf("missing migrated case directory %q", id)
+		}
+	}
+	if len(dirs) < len(migratedCaseIDs) {
+		t.Fatalf("case directories = %d, want at least %d", len(dirs), len(migratedCaseIDs))
 	}
 	for _, p := range []Profile{ProfileCoreSoundness, ProfileLockCanonicalization, ProfileSubsetPure, ProfileCodegenGo} {
 		if !seenProfiles[p] {

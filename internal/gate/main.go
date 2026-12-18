@@ -46,13 +46,14 @@ var (
 
 // options are the inputs of one check.
 type options struct {
-	dir           string
-	dafny         string
-	plugin        string
-	lockPath      string
-	approvedPath  string
-	goModuleName  string
-	resourceLimit int
+	dir               string
+	dafny             string
+	plugin            string
+	lockPath          string
+	approvedPath      string
+	goModuleName      string
+	resourceLimit     int
+	warnContradictory bool
 }
 
 // Run runs the formal gate command line and returns the process exit code.
@@ -136,7 +137,7 @@ func withScratch(opts options, fn func(r *runner) (checkResult, error)) (checkRe
 	defer func() { _ = os.RemoveAll(scratch) }()
 	return fn(&runner{
 		dafny: opts.dafny, plugin: opts.plugin, resourceLimit: opts.resourceLimit,
-		goModuleName: opts.goModuleName, scratch: scratch,
+		goModuleName: opts.goModuleName, scratch: scratch, warnContradictory: opts.warnContradictory,
 	})
 }
 

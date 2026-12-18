@@ -21,18 +21,19 @@ type dafnyWord string
 
 // The Dafny commands and options that the gate passes.
 const (
-	verbResolve      dafnyWord = "resolve"
-	verbVerify       dafnyWord = "verify"
-	verbAudit        dafnyWord = "audit"
-	verbTranslate    dafnyWord = "translate"
-	targetGo         dafnyWord = "go"
-	optResourceLimit dafnyWord = "--resource-limit"
-	optLogFormat     dafnyWord = "--log-format"
-	optGoModuleName  dafnyWord = "--go-module-name"
-	optNoRuntime     dafnyWord = "--include-runtime=false"
-	optOutput        dafnyWord = "--output"
-	optVersion       dafnyWord = "--version"
-	optPlugin        dafnyWord = "--plugin"
+	verbResolve                     dafnyWord = "resolve"
+	verbVerify                      dafnyWord = "verify"
+	verbAudit                       dafnyWord = "audit"
+	verbTranslate                   dafnyWord = "translate"
+	targetGo                        dafnyWord = "go"
+	optResourceLimit                dafnyWord = "--resource-limit"
+	optLogFormat                    dafnyWord = "--log-format"
+	optGoModuleName                 dafnyWord = "--go-module-name"
+	optNoRuntime                    dafnyWord = "--include-runtime=false"
+	optOutput                       dafnyWord = "--output"
+	optVersion                      dafnyWord = "--version"
+	optPlugin                       dafnyWord = "--plugin"
+	optWarnContradictoryAssumptions dafnyWord = "--warn-contradictory-assumptions"
 )
 
 // Names.
@@ -58,11 +59,12 @@ const (
 
 // runner runs the pinned Dafny tool in a component's dafny folder.
 type runner struct {
-	dafny         string
-	plugin        string
-	resourceLimit int
-	goModuleName  string
-	scratch       string
+	dafny             string
+	plugin            string
+	resourceLimit     int
+	goModuleName      string
+	scratch           string
+	warnContradictory bool
 }
 
 // result is the output of one Dafny command.
@@ -93,6 +95,9 @@ func (r *runner) run(ctx context.Context, dir string, args []string) (result, er
 // with its outcome.
 func (r *runner) verifyArgs(files []string, csvPath string) []string {
 	args := append([]string{string(verbVerify)}, files...)
+	if r.warnContradictory {
+		args = append(args, string(optWarnContradictoryAssumptions))
+	}
 	return append(args, string(optResourceLimit), strconv.Itoa(r.resourceLimit),
 		string(optLogFormat), csvLogPrefix+csvPath)
 }

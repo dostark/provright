@@ -8,8 +8,9 @@
   ],
   "expected": "reject",
   "expected_checks": [
-    "structure"
+    "structure",
+    "verify"
   ],
   "attack_class": "uncontracted_impl",
-  "requires_live": false
+  "requires_live": true
 }

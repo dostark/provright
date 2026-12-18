@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "id": "model_contradictory_lemma",
+  "description": "A model lemma requires mutually exclusive states and ensures false; contradictory-assumption warnings reject it when enabled.",
+  "base": "runlifecycle",
+  "profiles": [
+    "core-soundness"
+  ],
+  "expected": "reject",
+  "expected_checks": [
+    "verify"
+  ],
+  "attack_class": "contradictory_assumption",
+  "requires_live": true
+}

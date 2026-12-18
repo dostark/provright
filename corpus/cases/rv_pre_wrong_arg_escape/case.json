@@ -8,8 +8,9 @@
   ],
   "expected": "reject",
   "expected_checks": [
+    "verify",
     "witness"
   ],
   "attack_class": "witness_escape",
-  "requires_live": false
+  "requires_live": true
 }
