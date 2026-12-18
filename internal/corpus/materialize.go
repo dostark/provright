@@ -112,6 +112,12 @@ func MaterializeCase(corpusRoot, caseID string) (MaterializedCase, func(), error
 		return MaterializedCase{}, cleanup, fmt.Errorf("create materialization directory: %w", err)
 	}
 	cleanup = newCleanup(tempRoot)
+	absoluteRoot, err := filepath.Abs(tempRoot)
+	if err != nil {
+		cleanup()
+		return MaterializedCase{}, cleanup, fmt.Errorf("resolve materialization directory: %w", err)
+	}
+	tempRoot = absoluteRoot
 	destRoot, err := os.OpenRoot(tempRoot)
 	if err != nil {
 		cleanup()

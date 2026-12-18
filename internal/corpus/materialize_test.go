@@ -36,8 +36,10 @@ func TestMaterializeEveryMigratedCase(t *testing.T) {
 				t.Fatalf("MaterializeCase = %v", err)
 			}
 			defer cleanup()
-			if materialized.Root == "" || materialized.Component != filepath.Join(materialized.Root, manifest.Base) ||
+			if materialized.Root == "" || !filepath.IsAbs(materialized.Root) ||
+				materialized.Component != filepath.Join(materialized.Root, manifest.Base) ||
 				materialized.DafnyDir != filepath.Join(materialized.Component, "dafny") ||
+				!filepath.IsAbs(materialized.DafnyDir) || !filepath.IsAbs(materialized.Lock) || !filepath.IsAbs(materialized.Approved) ||
 				materialized.Lock != filepath.Join(materialized.Root, manifest.Base+".lock.json") ||
 				materialized.Approved != filepath.Join(materialized.Root, manifest.Base+".approved.json") {
 				t.Fatalf("unexpected materialized paths: %+v", materialized)
