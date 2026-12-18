@@ -93,7 +93,23 @@ materialized model/contracts canonical token digests.
 
 `ValidateCorpus` enforces the exact layout, strict decoders, closed enums, profile/check
 consistency, safe lock/approval shapes, MIGRATION table agreement, and absence of stray
-recordings or non-regular entries. Run the corpus tests with:
+recordings or non-regular entries.
+
+`LoadCorpus` accepts a plain directory or a `.tar.gz` archive whose root contains `base/`,
+`cases/`, and `MIGRATION.md`. Archives are read through gzip/tar without shells, reject
+absolute/empty/`..`/duplicate entries, symlinks, hard links, devices, FIFOs, and other
+non-regular entries, enforce limits of 4096 files, 64 MiB per entry, and 256 MiB total, and
+extract through `os.OpenRoot` into a fresh temporary directory removed by its cleanup function.
+Directory inputs are validated in place with a no-op cleanup.
+
+`MaterializeCase` creates `<temp>/<base>/dafny` from the base plus optional case overlay, copies
+optional `tree/` beside `dafny/`, writes `<temp>/<base>.lock.json` and
+`<temp>/<base>.approved.json` (default `[]`), and creates a declared `symlink` only inside the
+materialized `dafny/` folder after validating its name and clean relative target. Non-regular
+entries are rejected, files use `0644` and directories `0755`, and cleanup removes the temporary
+root on success or failure. `requires_live` is corpus metadata, not a filesystem marker; runners
+use it to skip version-dependent cases when live execution is disabled. Run the corpus tests
+with:
 
 ```bash
 go test ./internal/corpus ./internal/gate
