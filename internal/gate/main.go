@@ -81,11 +81,24 @@ func dispatch(ctx context.Context, args []string, out io.Writer) error {
 	flags.StringVar(&opts.approvedPath, "approved", "", "a JSON list of approved audit findings")
 	flags.StringVar(&opts.goModuleName, "go-module-name", "", "the Go package path of the generated tree")
 	flags.IntVar(&opts.resourceLimit, "resource-limit", defaultResourceLimit, "the Dafny resource limit per proof")
+	var profilePath string
+	flags.StringVar(&profilePath, "profile", "", "a strict GateProfile JSON file")
 	err := flags.Parse(args[1:])
 	if err != nil || flags.NArg() != 1 || opts.resourceLimit <= 0 || opts.plugin == "" {
 		return errUsage
 	}
 	opts.dir = flags.Arg(0)
+	if profilePath != "" {
+		data, readErr := os.ReadFile(filepath.Clean(profilePath))
+		if readErr != nil {
+			return fmt.Errorf("read gate profile: %w", readErr)
+		}
+		profile, decodeErr := DecodeGateProfile(data)
+		if decodeErr != nil {
+			return decodeErr
+		}
+		opts.warnContradictory = profile.WarnContradictory
+	}
 	switch args[0] {
 	case commandCheck:
 		result, err := check(ctx, opts)

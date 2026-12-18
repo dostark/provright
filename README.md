@@ -44,6 +44,46 @@ The corpus recordings are regenerated against pinned Dafny 4.11.0. Live tests re
 `DAFNYGATE_DAFNY` for the Dafny binary, `DAFNYGATE_PLUGIN` for the built
 `FormalGateFacts.dll`, and `DAFNYGATE_UPDATE=1` to rewrite recordings and tree fixtures.
 
+## Black-box conformance runner
+
+`dafnygate-corpus` validates an external gate command against the portable corpus without a
+shell interpreter:
+
+```bash
+go run ./cmd/dafnygate-corpus \
+  --corpus corpus \
+  --profiles core-soundness,lock-canonicalization,subset-pure,codegen-go \
+  --gate-cmd ./gate \
+  --gate-arg check \
+  --gate-arg -lock --gate-arg '{lock}' \
+  --gate-arg -approved --gate-arg '{approved}' \
+  --gate-arg '{dafny_dir}'
+```
+
+Flags are `--corpus <dir-or-.tar.gz>` (required), `--profiles <csv>` (default all four, must be
+a non-empty duplicate-free profile subset), `--gate-cmd <path>` (required), repeatable
+`--gate-arg <template>`, `--parallel <n>` (default 1, must be positive), `--json`, and
+`--skip-live`. A case is selected when every profile in its manifest is selected; `--skip-live`
+additionally skips cases with `requires_live: true`.
+
+Only exact placeholders `{dafny_dir}`, `{lock}`, `{approved}`, and `{component}` are replaced,
+inside each `--gate-arg` element; any other `{\w+}` placeholder is a usage error. Each argument
+stays one argv element even when it contains spaces, and arguments are never evaluated by a
+shell. Placeholder paths are absolute and the working directory is the materialized component
+root; `{component}` is the base component name.
+
+Each selected case is materialized in its own temporary directory, executed, and removed on
+success or failure. Exit status `0` matches `expected: allow`; non-zero matches
+`expected: reject`. A start error or signal records `observed_exit: -1` with an error. Exit codes
+are `0` when all selected cases pass, `1` on any mismatch or run error, and `2` on
+usage/config/load errors. Human output prints mismatch lines only. `--json` prints:
+
+```json
+{"total":1,"passed":1,"failed":0,"results":[{"id":"clean","profiles":["core-soundness"],"attack_class":"valid_baseline_control","expected":"allow","observed_exit":0,"passed":true,"error":null}]}
+```
+
+Results are sorted by case ID and `error` is `null` or a string.
+
 ## Corpus
 
 The portable corpus lives under `corpus/` and contains no version-specific recordings:
