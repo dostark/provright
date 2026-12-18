@@ -36,8 +36,10 @@ const (
 	defaultDafny   = "dafny"
 	scratchPrefix  = "formalgate-"
 	jsonIndent     = "  "
-	toolVersion    = "0.1.0"
 )
+
+// toolVersion is overridden at release build time with -ldflags -X.
+var toolVersion = "0.1.0"
 
 var (
 	errUsage = errors.New("usage: dafnygate check [-profile file] -plugin dll [-dafny path] [-lock file] [-approved file] " +

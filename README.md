@@ -117,6 +117,51 @@ usage/config/load errors. Human output prints mismatch lines only. `--json` prin
 
 Results are sorted by case ID and `error` is `null` or a string.
 
+## Release bundles
+
+`releasebundle` builds deterministic release assets for the four supported hosts
+`linux/amd64`, `linux/arm64`, `darwin/amd64`, and `darwin/arm64` (Windows is not a supported
+host and fails closed in consumers). The plugin archive requires a prebuilt
+`FormalGateFacts.dll` built against the pinned Dafny installation:
+
+```bash
+dotnet build plugin/FormalGateFacts.csproj -c Release --nologo -v quiet \
+  -p:DafnyHome="$HOME/.local/dafny/current" -o .build/formalgate-plugin
+go run ./cmd/releasebundle \
+  -version 0.1.0 -tag v0.1.0 -out dist \
+  -plugin-dll "$PWD/.build/formalgate-plugin/FormalGateFacts.dll" \
+  -source-date-epoch 1704067200
+```
+
+`-source-date-epoch` defaults to `SOURCE_DATE_EPOCH` when set or `0` otherwise; CI and release
+manifests pass the fixed epoch `1704067200`. Binaries are built with `CGO_ENABLED=0`,
+`-trimpath`, `-buildvcs=false`, and `-ldflags -X github.com/dostark/dafnygate/internal/gate.toolVersion=<version>`.
+Tarballs use sorted entries, zero uid/gid, mtime `<source-date-epoch>`, fixed modes, and a fixed
+gzip header. Outputs are staged and only moved into `-out` after all artifacts and checksums are
+complete; failures leave the output directory without partial archives or `checksums.json`.
+
+Release assets and root layouts:
+
+- `dafnygate-<version>-<os>-<arch>.tar.gz`: regular files `dafnygate` and `dafnygate-corpus`
+  (mode `0755`) at the archive root.
+- `dafnygate-plugin-<version>-dafny4.11.0.tar.gz`: regular file `FormalGateFacts.dll`
+  (mode `0644`) at the root.
+- `dafnygate-corpus-<version>.tar.gz`: `base/`, `cases/`, and `MIGRATION.md` at the root, with
+  no `recordings/` and no source-only `go.mod`.
+- `SHA256SUMS`: sorted `<64-hex>  <filename>` lines for every archive.
+- `checksums.json`: the deterministic lock-input manifest with fields `version`, `tag`,
+  `dafny_version`, `source_date_epoch`, host `assets` (`archive`, `sha256`, `binaries`),
+  `plugin` (`archive`, `sha256`, `dll`, `dll_sha256`), and `corpus` (`archive`, `sha256`).
+  Archive hashes cover final tarball bytes; binary and DLL hashes cover extracted file bytes.
+
+Verify a release directory by checking `SHA256SUMS`, extracting every archive into a fresh
+temporary directory, recomparing archive and extracted binary/DLL hashes against
+`checksums.json`, validating the extracted corpus, and removing the temporary directory:
+
+```bash
+go run ./cmd/releasebundle -verify dist
+```
+
 ## Corpus
 
 The portable corpus lives under `corpus/` and contains no version-specific recordings:
