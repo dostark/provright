@@ -65,6 +65,7 @@ type runner struct {
 	goModuleName      string
 	scratch           string
 	warnContradictory bool
+	config            gateConfig
 }
 
 // result is the output of one Dafny command.
@@ -138,8 +139,12 @@ func (r *runner) versionProblems(ctx context.Context, dir string) ([]problem, er
 	}
 	firstLine, _, _ := strings.Cut(version.output, "\n")
 	got := strings.TrimSpace(firstLine)
-	if got != pinnedVersion && !strings.HasPrefix(got, pinnedVersion+versionSeparator) {
-		return []problem{{checkVersion, "", 0, fmt.Sprintf("Dafny %s, want %s", got, pinnedVersion)}}, nil
+	want := r.config.dafnyVersion
+	if want == "" {
+		want = pinnedVersion
+	}
+	if got != want && !strings.HasPrefix(got, want+versionSeparator) {
+		return []problem{{checkVersion, "", 0, fmt.Sprintf("Dafny %s, want %s", got, want)}}, nil
 	}
 	return nil, nil
 }
@@ -174,34 +179,42 @@ func (r *runner) readFacts(ctx context.Context, c *component) (*facts, []problem
 // comparison with the committed tree.
 func (r *runner) prove(ctx context.Context, c *component, approvals []approval) (checkResult, error) {
 	var run checkResult
-	csvPath := filepath.Join(r.scratch, csvName)
-	verified, err := r.run(ctx, c.dir, r.verifyArgs(c.files, csvPath))
-	if err != nil {
-		return run, err
+	coreEnabled := c.config.checkEnabled(checkVerify)
+	verifiedCode := 0
+	if coreEnabled {
+		csvPath := filepath.Join(r.scratch, csvName)
+		verified, err := r.run(ctx, c.dir, r.verifyArgs(c.files, csvPath))
+		if err != nil {
+			return run, err
+		}
+		verifiedCode = verified.code
+		if verified.code != 0 {
+			run.problems = append(run.problems, problem{
+				checkVerify, "", 0,
+				"dafny verify failed: " + tail(verified.output),
+			})
+		}
+		csvData, err := os.ReadFile(csvPath) // #nosec G304 -- the report is in the gate's own scratch folder.
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return run, fmt.Errorf("read the verification report: %w", err)
+		}
+		run.csv = string(csvData)
+		audited, err := r.run(ctx, c.dir, auditArgs(c.files))
+		if err != nil {
+			return run, err
+		}
+		run.audit = audited.output
+		if audited.code != 0 {
+			run.problems = append(run.problems, problem{
+				checkAudit, "", 0, fmt.Sprintf("dafny audit exited with %d: %s", audited.code, tail(audited.output)),
+			})
+		}
+		run.problems = append(run.problems, c.reportProblems(run.csv, run.audit, approvals)...)
 	}
-	if verified.code != 0 {
-		run.problems = append(run.problems, problem{
-			checkVerify, "", 0,
-			"dafny verify failed: " + tail(verified.output),
-		})
+	if !c.config.generatedEnabled() || c.impl == nil {
+		return run, nil
 	}
-	csvData, err := os.ReadFile(csvPath) // #nosec G304 -- the report is in the gate's own scratch folder.
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return run, fmt.Errorf("read the verification report: %w", err)
-	}
-	run.csv = string(csvData)
-	audited, err := r.run(ctx, c.dir, auditArgs(c.files))
-	if err != nil {
-		return run, err
-	}
-	run.audit = audited.output
-	if audited.code != 0 {
-		run.problems = append(run.problems, problem{
-			checkAudit, "", 0, fmt.Sprintf("dafny audit exited with %d: %s", audited.code, tail(audited.output)),
-		})
-	}
-	run.problems = append(run.problems, c.reportProblems(run.csv, run.audit, approvals)...)
-	if c.impl == nil || verified.code != 0 {
+	if coreEnabled && verifiedCode != 0 {
 		return run, nil
 	}
 	generated, err := r.translate(ctx, c)

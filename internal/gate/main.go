@@ -30,30 +30,73 @@ const (
 
 // Names.
 const (
-	commandCheck  = "check"
-	commandDigest = "digest"
-	defaultDafny  = "dafny"
-	scratchPrefix = "formalgate-"
-	jsonIndent    = "  "
+	commandCheck   = "check"
+	commandDigest  = "digest"
+	commandVersion = "version"
+	defaultDafny   = "dafny"
+	scratchPrefix  = "formalgate-"
+	jsonIndent     = "  "
+	toolVersion    = "0.1.0"
 )
 
 var (
-	errUsage = errors.New("usage: formalgate check -plugin dll [-dafny path] [-lock file] [-approved file] " +
-		"[-go-module-name name] [-resource-limit n] <dafny-folder> | formalgate digest -plugin dll [-dafny path] " +
-		"<dafny-folder>")
+	errUsage = errors.New("usage: dafnygate check [-profile file] -plugin dll [-dafny path] [-lock file] [-approved file] " +
+		"[-go-module-name name] [-resource-limit n] <dafny-folder> | dafnygate digest [-profile file] -plugin dll " +
+		"[-dafny path] <dafny-folder> | dafnygate version")
 	errProblems = errors.New("the formal component breaks the rules above")
 )
 
 // options are the inputs of one check.
 type options struct {
-	dir               string
-	dafny             string
-	plugin            string
-	lockPath          string
-	approvedPath      string
-	goModuleName      string
-	resourceLimit     int
-	warnContradictory bool
+	dir                    string
+	dafny                  string
+	plugin                 string
+	lockPath               string
+	approvedPath           string
+	goModuleName           string
+	resourceLimit          int
+	warnContradictory      bool
+	settingsSet            bool
+	dafnyVersion           string
+	enabledProfiles        map[Profile]bool
+	targetBackend          Backend
+	modelSuffix            string
+	contractsSuffix        string
+	implSuffix             string
+	requireContractedImpl  bool
+	requireFunctionWitness bool
+}
+
+func (opts options) config() gateConfig {
+	if !opts.settingsSet {
+		return defaultGateConfig()
+	}
+	return gateConfig{
+		dafnyVersion:           opts.dafnyVersion,
+		enabledProfiles:        opts.enabledProfiles,
+		targetBackend:          opts.targetBackend,
+		modelSuffix:            opts.modelSuffix,
+		contractsSuffix:        opts.contractsSuffix,
+		implSuffix:             opts.implSuffix,
+		requireContractedImpl:  opts.requireContractedImpl,
+		requireFunctionWitness: opts.requireFunctionWitness,
+	}
+}
+
+func normalizeOptions(opts options) options {
+	if opts.settingsSet {
+		return opts
+	}
+	cfg := defaultGateConfig()
+	opts.dafnyVersion = cfg.dafnyVersion
+	opts.enabledProfiles = cfg.enabledProfiles
+	opts.targetBackend = cfg.targetBackend
+	opts.modelSuffix = cfg.modelSuffix
+	opts.contractsSuffix = cfg.contractsSuffix
+	opts.implSuffix = cfg.implSuffix
+	opts.requireContractedImpl = cfg.requireContractedImpl
+	opts.requireFunctionWitness = cfg.requireFunctionWitness
+	return opts
 }
 
 // Run runs the formal gate command line and returns the process exit code.
@@ -72,6 +115,13 @@ func dispatch(ctx context.Context, args []string, out io.Writer) error {
 	if len(args) == 0 {
 		return errUsage
 	}
+	if args[0] == commandVersion {
+		if len(args) != 1 {
+			return errUsage
+		}
+		_, err := fmt.Fprintf(out, "dafnygate %s\ndafny %s\n", toolVersion, pinnedVersion)
+		return err
+	}
 	flags := flag.NewFlagSet(args[0], flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	opts := options{}
@@ -84,20 +134,50 @@ func dispatch(ctx context.Context, args []string, out io.Writer) error {
 	var profilePath string
 	flags.StringVar(&profilePath, "profile", "", "a strict GateProfile JSON file")
 	err := flags.Parse(args[1:])
-	if err != nil || flags.NArg() != 1 || opts.resourceLimit <= 0 || opts.plugin == "" {
+	if err != nil || flags.NArg() != 1 || opts.plugin == "" {
 		return errUsage
 	}
+	visited := map[string]bool{}
+	flags.Visit(func(f *flag.Flag) { visited[f.Name] = true })
 	opts.dir = flags.Arg(0)
-	if profilePath != "" {
+	opts.settingsSet = true
+	if profilePath == "" {
+		cfg := defaultGateConfig()
+		opts.dafnyVersion = cfg.dafnyVersion
+		opts.enabledProfiles = cfg.enabledProfiles
+		opts.targetBackend = cfg.targetBackend
+		opts.modelSuffix = cfg.modelSuffix
+		opts.contractsSuffix = cfg.contractsSuffix
+		opts.implSuffix = cfg.implSuffix
+		opts.requireContractedImpl = cfg.requireContractedImpl
+		opts.requireFunctionWitness = cfg.requireFunctionWitness
+	} else {
 		data, readErr := os.ReadFile(filepath.Clean(profilePath))
 		if readErr != nil {
-			return fmt.Errorf("read gate profile: %w", readErr)
+			return fmt.Errorf("%w: read gate profile: %v", errUsage, readErr)
 		}
 		profile, decodeErr := DecodeGateProfile(data)
 		if decodeErr != nil {
-			return decodeErr
+			return fmt.Errorf("%w: %v", errUsage, decodeErr)
 		}
+		opts.dafnyVersion = profile.DafnyVersion
+		opts.enabledProfiles = profileSet(profile.Profiles)
+		opts.targetBackend = profile.TargetBackend
+		opts.modelSuffix = profile.ModelSuffix
+		opts.contractsSuffix = profile.ContractsSuffix
+		opts.implSuffix = profile.ImplSuffix
+		opts.requireContractedImpl = profile.RequireContractedImpl
+		opts.requireFunctionWitness = profile.RequireFunctionWitness
 		opts.warnContradictory = profile.WarnContradictory
+		if !visited["resource-limit"] {
+			opts.resourceLimit = profile.ResourceLimit
+		}
+		if !visited["go-module-name"] {
+			opts.goModuleName = profile.GoModuleName
+		}
+	}
+	if opts.resourceLimit <= 0 {
+		return errUsage
 	}
 	switch args[0] {
 	case commandCheck:
@@ -116,6 +196,7 @@ func dispatch(ctx context.Context, args []string, out io.Writer) error {
 // check runs every rule on one dafny folder. A folder, version or structure problem stops the
 // check: the other rules need the facts and the roles of the modules.
 func check(ctx context.Context, opts options) (checkResult, error) {
+	opts = normalizeOptions(opts)
 	lock, approvals, err := readInputs(opts)
 	if err != nil {
 		return checkResult{}, err
@@ -126,13 +207,15 @@ func check(ctx context.Context, opts options) (checkResult, error) {
 			return run, err
 		}
 		run.problems = append(run.problems, c.staticProblems(lock)...)
-		stray, err := c.treeProblems()
-		if err != nil {
-			return run, err
-		}
-		run.problems = append(run.problems, stray...)
-		if c.impl != nil && opts.goModuleName == "" {
-			return run, fmt.Errorf("%s refines %s: pass -go-module-name", c.impl.Name, c.contracts.Name)
+		if c.config.generatedEnabled() {
+			stray, err := c.treeProblems()
+			if err != nil {
+				return run, err
+			}
+			run.problems = append(run.problems, stray...)
+			if c.impl != nil && opts.goModuleName == "" {
+				return run, fmt.Errorf("%s refines %s: pass -go-module-name", c.impl.Name, c.contracts.Name)
+			}
 		}
 		proved, err := r.prove(ctx, c, approvals)
 		proved.problems = append(run.problems, proved.problems...)
@@ -151,6 +234,7 @@ func withScratch(opts options, fn func(r *runner) (checkResult, error)) (checkRe
 	return fn(&runner{
 		dafny: opts.dafny, plugin: opts.plugin, resourceLimit: opts.resourceLimit,
 		goModuleName: opts.goModuleName, scratch: scratch, warnContradictory: opts.warnContradictory,
+		config: opts.config(),
 	})
 }
 
@@ -158,7 +242,7 @@ func withScratch(opts options, fn func(r *runner) (checkResult, error)) (checkRe
 // returns no component when a problem stops the check.
 func prepare(ctx context.Context, r *runner, dir string) (*component, checkResult, error) {
 	var run checkResult
-	c, problems, err := loadComponent(dir)
+	c, problems, err := loadComponentWithConfig(dir, r.config)
 	if err != nil || len(problems) > 0 {
 		run.problems = problems
 		return nil, run, err
@@ -195,6 +279,7 @@ func report(out io.Writer, dir string, problems []problem) error {
 
 // printDigests prints the lock of a dafny folder: the canonical digest of each locked file.
 func printDigests(ctx context.Context, out io.Writer, opts options) error {
+	opts = normalizeOptions(opts)
 	var digests map[string]string
 	run, err := withScratch(opts, func(r *runner) (checkResult, error) {
 		c, run, err := prepare(ctx, r, opts.dir)

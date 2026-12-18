@@ -85,19 +85,24 @@ type component struct {
 	model     *factModule
 	contracts *factModule
 	impl      *factModule
+	config    gateConfig
 }
 
 // loadComponent lists the dafny folder through an os.Root, so no read leaves it. A folder entry
 // that is not a regular .dfy file is a problem: the fixed argument vector passes only the regular
 // .dfy files. The folders are checked before they are opened, so a link is never followed.
 func loadComponent(dir string) (*component, []problem, error) {
+	return loadComponentWithConfig(dir, defaultGateConfig())
+}
+
+func loadComponentWithConfig(dir string, config gateConfig) (*component, []problem, error) {
 	abs, err := filepath.Abs(dir)
 	if err != nil {
 		return nil, nil, fmt.Errorf("resolve the dafny folder: %w", err)
 	}
 	linked, err := linkProblems(abs)
 	if err != nil || len(linked) > 0 {
-		return &component{dir: dir}, linked, err
+		return &component{dir: dir, config: config}, linked, err
 	}
 	root, err := os.OpenRoot(dir)
 	if err != nil {
@@ -108,7 +113,7 @@ func loadComponent(dir string) (*component, []problem, error) {
 	if err != nil {
 		return nil, nil, fmt.Errorf("read the dafny folder: %w", err)
 	}
-	comp := &component{dir: dir, name: filepath.Base(filepath.Dir(abs)), folder: filepath.Base(abs)}
+	comp := &component{dir: dir, name: filepath.Base(filepath.Dir(abs)), folder: filepath.Base(abs), config: config}
 	var problems []problem
 	for _, entry := range entries {
 		name := entry.Name()
@@ -147,11 +152,13 @@ func linkProblems(abs string) ([]problem, error) {
 // subset first, then the roles of the modules. It sets no role when it reports a problem.
 func (c *component) useFacts(f *facts) []problem {
 	c.facts = f
-	problems := make([]problem, 0, len(c.files))
-	for _, name := range c.files {
-		problems = append(problems, tokenProblems(name, f.Files[name].Tokens)...)
+	var problems []problem
+	if c.config.checkEnabled(checkAllow) {
+		for _, name := range c.files {
+			problems = append(problems, tokenProblems(name, f.Files[name].Tokens)...)
+		}
+		problems = append(problems, nodeProblems(f.Nodes)...)
 	}
-	problems = append(problems, nodeProblems(f.Nodes)...)
 	if len(problems) > 0 {
 		return problems
 	}
@@ -163,11 +170,11 @@ func (c *component) useFacts(f *facts) []problem {
 func (c *component) roleModules() (models, contracts, impls []*factModule) {
 	for _, m := range c.facts.topModules() {
 		switch {
-		case m.Abstract && strings.HasSuffix(m.Name, contractsSuffix):
+		case m.Abstract && strings.HasSuffix(m.Name, c.config.contractsSuffix):
 			contracts = append(contracts, m)
-		case !m.Abstract && strings.HasSuffix(m.Name, modelSuffix):
+		case !m.Abstract && strings.HasSuffix(m.Name, c.config.modelSuffix):
 			models = append(models, m)
-		case m.Refines != "" || strings.HasSuffix(m.Name, implSuffix):
+		case m.Refines != "" || strings.HasSuffix(m.Name, c.config.implSuffix):
 			impls = append(impls, m)
 		}
 	}
@@ -183,22 +190,22 @@ func (c *component) assignRoles() []problem {
 			"at most one refining module, found %d, %d and %d", len(models), len(contracts), len(impls))}}
 	}
 	model, abstract := models[0], contracts[0]
-	prefix := strings.TrimSuffix(abstract.Name, contractsSuffix)
-	if model.Name != prefix+modelSuffix {
+	prefix := strings.TrimSuffix(abstract.Name, c.config.contractsSuffix)
+	if model.Name != prefix+c.config.modelSuffix {
 		return []problem{{
 			checkStructure, model.File, model.Line,
-			fmt.Sprintf("the model module of %s is named %s", abstract.Name, prefix+modelSuffix),
+			fmt.Sprintf("the model module of %s is named %s", abstract.Name, prefix+c.config.modelSuffix),
 		}}
 	}
 	if p := c.filesProblem(prefix, model, abstract, impls); p != nil {
 		return []problem{*p}
 	}
 	for _, m := range impls {
-		if m.Refines != abstract.Name || m.Name != prefix+implSuffix {
+		if m.Refines != abstract.Name || m.Name != prefix+c.config.implSuffix {
 			return []problem{{
 				checkStructure, m.File, m.Line,
 				fmt.Sprintf("%s refines %q; the refining module is %s and refines %s",
-					m.Name, m.Refines, prefix+implSuffix, abstract.Name),
+					m.Name, m.Refines, prefix+c.config.implSuffix, abstract.Name),
 			}}
 		}
 		c.impl = m
@@ -249,13 +256,28 @@ func (c *component) filesProblem(prefix string, model, abstract *factModule, imp
 // staticProblems runs every rule that reads only the facts.
 func (c *component) staticProblems(lock map[string]string) []problem {
 	var problems []problem
-	problems = append(problems, c.includeProblems()...)
-	problems = append(problems, c.importProblems()...)
-	problems = append(problems, c.entryProblems()...)
-	problems = append(problems, c.operationProblems()...)
-	problems = append(problems, c.bodyProblems()...)
-	problems = append(problems, c.witnessProblems()...)
-	return append(problems, c.lockProblems(lock)...)
+	if c.config.checkEnabled(checkInclude) {
+		problems = append(problems, c.includeProblems()...)
+	}
+	if c.config.checkEnabled(checkImport) {
+		problems = append(problems, c.importProblems()...)
+	}
+	if c.config.checkEnabled(checkToken) {
+		problems = append(problems, c.entryProblems()...)
+	}
+	if c.config.checkEnabled(checkStructure) {
+		problems = append(problems, c.operationProblems()...)
+	}
+	if c.config.checkEnabled(checkAbstractBody) {
+		problems = append(problems, c.bodyProblems()...)
+	}
+	if c.config.checkEnabled(checkWitness) {
+		problems = append(problems, c.witnessProblems()...)
+	}
+	if c.config.checkEnabled(checkLock) {
+		problems = append(problems, c.lockProblems(lock)...)
+	}
+	return problems
 }
 
 // includeProblems checks that every include stays in the folder, that the model copy includes
@@ -365,7 +387,7 @@ func (c *component) operationProblem(m *factModule, d *factDecl) string {
 	switch d.Kind {
 	case kindConst:
 	case kindFunction, kindPredicate:
-		if len(d.Requires) != 0 {
+		if c.config.requireFunctionWitness && len(d.Requires) != 0 {
 			return " is compiled and must be total: remove requires or use a witnessed method"
 		}
 	case kindMethod:
@@ -375,7 +397,7 @@ func (c *component) operationProblem(m *factModule, d *factDecl) string {
 	default:
 		return ""
 	}
-	if m == c.impl && !slices.ContainsFunc(c.contracts.Decls, func(base factDecl) bool {
+	if c.config.requireContractedImpl && m == c.impl && !slices.ContainsFunc(c.contracts.Decls, func(base factDecl) bool {
 		return !base.Ghost && base.Kind == d.Kind && base.Name == d.Name
 	}) {
 		return " has no matching compiled declaration in the abstract module"

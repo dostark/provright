@@ -2,11 +2,16 @@
 package main
 
 import (
+	"io"
 	"os"
 
 	"github.com/dostark/dafnygate/internal/gate"
 )
 
 func main() {
-	os.Exit(gate.Run(os.Args[1:], os.Stdout, os.Stderr))
+	os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
+}
+
+func run(args []string, stdout, stderr io.Writer) int {
+	return gate.Run(args, stdout, stderr)
 }

@@ -4,8 +4,6 @@
 It is licensed under the Apache License 2.0 (`LICENSE`) and uses the Go module path
 `github.com/dostark/dafnygate` with Go 1.27.5 and no external Go module dependencies.
 
-The repository is checked out at `~/git/dafnygate` and the phase branch is `feat/phase-280`.
-
 ## Layout
 
 - `cmd/dafnygate/` — reference gate command line entry point.
@@ -33,12 +31,47 @@ dotnet build plugin/FormalGateFacts.csproj -c Release \
 
 ## Reference gate and contradictory assumptions
 
-The reference gate passes `--warn-contradictory-assumptions` to `dafny verify` only when its
-warning mode is enabled, and never passes `--allow-warnings`. When enabled, warnings make
-verification fail, so the 119th corpus case `model_contradictory_lemma` rejects with the
-`verify` check while the 118 migrated cases retain their exact expected checks. Three migrated
-cases (`assume_in_witness`, `extra_method`, and `rv_pre_wrong_arg_escape`) gain `verify` from
-the warning mode, as recorded in `MIGRATION.md`.
+The reference gate has three commands:
+
+```bash
+dafnygate check [-profile file] -plugin dll [-dafny path] [-lock file] [-approved file] \
+  [-go-module-name name] [-resource-limit n] <dafny-folder>
+dafnygate digest [-profile file] -plugin dll [-dafny path] <dafny-folder>
+dafnygate version
+```
+
+`version` prints exactly `dafnygate 0.1.0` and `dafny 4.11.0`. Exit codes are `0` success, `1`
+problems/mismatch/runtime error, and `2` usage or configuration error. `digest` prints a JSON
+object mapping each locked model/contracts file to its canonical token digest; with `-profile`
+it applies the profile's suffixes and expected Dafny version so custom-suffix consumers can
+produce matching locks.
+
+Without `-profile`, existing defaults are preserved: expected Dafny `4.11.0`, suffixes
+`Model`/`Contracts`/`Impl`, resource limit `2000000`, no contradictory-assumption warning flag,
+both require flags true, all four profiles enabled, and `target_backend: go`. With `-profile`,
+the file must satisfy the strict `GateProfile` schema: `schema_version: 1`, non-blank
+`dafny_version`, non-empty unique closed `profiles`, positive `resource_limit`, closed
+`target_backend` (`go` or `none`), optional `go_module_name`, distinct non-blank
+`model_suffix`/`contracts_suffix`/`impl_suffix`, and both require booleans. Duplicate JSON keys,
+unknown fields, trailing tokens, missing required fields, and `codegen-go` with
+`target_backend: none` are rejected. Explicit CLI flags `-resource-limit` and
+`-go-module-name` override profile defaults; `-dafny`, `-lock`, and `-approved` continue to
+select paths directly.
+
+Profile modes are exact. `warn_contradictory: true` appends
+`--warn-contradictory-assumptions` to `dafny verify` and never passes `--allow-warnings`;
+`false` omits the flag. `require_function_witness: true` rejects compiled `function`/`predicate`
+declarations with `requires` in the contracts module; `false` skips that branch.
+`require_contracted_impl: true` rejects compiled declarations in the refining module without a
+matching compiled kind/name in the contracts module; `false` skips that matching check.
+`target_backend: go` runs Go translation and the `generated` comparison; `none` skips
+translation and `generated`. A check runs only when its profile is selected, while folder,
+resolution, version, and module-role prerequisites still fail closed. `go_module_name` supplies
+the default translation module path and CLI `-go-module-name` overrides it. When enabled,
+warnings make verification fail, so `model_contradictory_lemma` rejects with the `verify` check
+and the 118 migrated cases retain their exact expected checks. Three migrated cases
+(`assume_in_witness`, `extra_method`, and `rv_pre_wrong_arg_escape`) gain `verify` from the
+warning mode, as recorded in `MIGRATION.md`.
 
 The corpus recordings are regenerated against pinned Dafny 4.11.0. Live tests read
 `DAFNYGATE_DAFNY` for the Dafny binary, `DAFNYGATE_PLUGIN` for the built
