@@ -162,6 +162,21 @@ temporary directory, recomparing archive and extracted binary/DLL hashes against
 go run ./cmd/releasebundle -verify dist
 ```
 
+CI runs on every push and pull request with pinned Go `1.27.5`, .NET `8.0.x`, Dafny
+`4.11.0` (verified archive SHA-256
+`a46a9ff7cdd720f7955854c78e95df13f4cfe6b80691b05f8654fe19e8267179`), `goimports@v0.53.0`,
+and `govulncheck@v1.10.0`. It runs offline unit tests, vulnerability scanning, live 119-case
+conformance with `DAFNYGATE_DAFNY`, `DAFNYGATE_PLUGIN`, and `DAFNYGATE_UPDATE`, then builds the
+release bundle with epoch `1704067200` and verifies it with both `sha256sum -c SHA256SUMS` and
+`releasebundle -verify dist`.
+
+Publication uses the CI-green release commit tagged `v0.1.0`. Upload the CLI archives, plugin
+archive, corpus archive, `SHA256SUMS`, and `checksums.json`, then re-download the published
+assets and rerun both verification commands. A release receipt records `version`, `tag`,
+`tag_commit`, `release_url`, `dafny_version`, `source_date_epoch`, `checksums_asset`,
+`checksums_sha256`, `sha256sums_asset`, `sha256sums_sha256`, `assets`, `plugin`, and `corpus`
+copied from `checksums.json`.
+
 ## Corpus
 
 The portable corpus lives under `corpus/` and contains no version-specific recordings:

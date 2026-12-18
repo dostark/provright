@@ -1,0 +1,50 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    runs-on: ubuntu-latest
+    env:
+      GOTOOLCHAIN: local
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.27.5"
+          cache: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+      - name: Download and verify Dafny 4.11.0
+        run: |
+          set -eu
+          archive=dafny-4.11.0-x64-ubuntu-22.04.zip
+          curl -fsSL -o "$archive" "https://github.com/dafny-lang/dafny/releases/download/v4.11.0/$archive"
+          echo "a46a9ff7cdd720f7955854c78e95df13f4cfe6b80691b05f8654fe19e8267179  $archive" | sha256sum -c -
+          unzip -q "$archive"
+      - name: Install pinned goimports
+        run: |
+          set -eu
+          go install golang.org/x/tools/cmd/goimports@v0.53.0
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+      - name: Build FormalGateFacts plugin
+        run: dotnet build plugin/FormalGateFacts.csproj -c Release --nologo -v quiet -p:DafnyHome="$(dirname "$(readlink -f "$PWD/dafny/dafny")")" -o .build/formalgate-plugin
+      - name: Run unit tests
+        run: go test ./...
+      - name: Run govulncheck
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
+      - name: Run live 119-case conformance
+        run: DAFNYGATE_DAFNY="$PWD/dafny/dafny" DAFNYGATE_PLUGIN="$PWD/.build/formalgate-plugin/FormalGateFacts.dll" DAFNYGATE_UPDATE=0 go test ./internal/gate -run '^TestCorpusLiveDafny$' -count=1
+      - name: Build release bundle
+        run: go run ./cmd/releasebundle -version 0.1.0 -tag v0.1.0 -out dist -plugin-dll "$PWD/.build/formalgate-plugin/FormalGateFacts.dll" -source-date-epoch 1704067200
+      - name: Verify release checksums and archives
+        run: |
+          set -eu
+          (cd dist && sha256sum -c SHA256SUMS)
+          go run ./cmd/releasebundle -verify dist
