@@ -79,7 +79,7 @@ func extractCorpusTar(archivePath string) (string, func(), error) {
 
 	tr := tar.NewReader(gz)
 	seen := map[string]byte{}
-	fileCount := 0
+	entryCount := 0
 	var totalBytes int64
 	for {
 		header, err := tr.Next()
@@ -99,8 +99,13 @@ func extractCorpusTar(archivePath string) (string, func(), error) {
 			cleanup()
 			return "", cleanup, fmt.Errorf("duplicate corpus archive entry %q (previous type %d)", name, kind)
 		}
+		seen[name] = header.Typeflag
+		entryCount++
+		if entryCount > maxCorpusFiles {
+			cleanup()
+			return "", cleanup, fmt.Errorf("corpus archive exceeds %d entries", maxCorpusFiles)
+		}
 		if isDir {
-			seen[name] = header.Typeflag
 			if err := root.MkdirAll(name, 0o755); err != nil {
 				cleanup()
 				return "", cleanup, fmt.Errorf("create archive directory %s: %w", name, err)
@@ -114,12 +119,6 @@ func extractCorpusTar(archivePath string) (string, func(), error) {
 		if header.Typeflag != tar.TypeReg && header.Typeflag != tar.TypeRegA {
 			cleanup()
 			return "", cleanup, fmt.Errorf("corpus archive entry %q is not a regular file or directory", name)
-		}
-		seen[name] = header.Typeflag
-		fileCount++
-		if fileCount > maxCorpusFiles {
-			cleanup()
-			return "", cleanup, fmt.Errorf("corpus archive exceeds %d files", maxCorpusFiles)
 		}
 		if header.Size < 0 || header.Size > maxCorpusEntryBytes {
 			cleanup()

@@ -371,18 +371,30 @@ func parseMigrationTable(root string) ([]migrationRow, error) {
 	for _, line := range lines[headerIndex+2:] {
 		trimmed := strings.TrimSpace(line)
 		if !strings.HasPrefix(trimmed, "|") {
-			if len(rows) > 0 {
-				break
+			if trimmed == "" {
+				if len(rows) > 0 {
+					break
+				}
+				continue
 			}
-			continue
+			return nil, fmt.Errorf("%s row must have a leading border pipe", corpusMigrationDoc)
 		}
-		parts := strings.Split(strings.Trim(trimmed, "|"), "|")
+		if !strings.HasSuffix(trimmed, "|") {
+			return nil, fmt.Errorf("%s row must have a trailing border pipe", corpusMigrationDoc)
+		}
+		parts := strings.Split(trimmed[1:len(trimmed)-1], "|")
 		if len(parts) != 9 {
 			return nil, fmt.Errorf("%s row has %d columns, want 9", corpusMigrationDoc, len(parts))
 		}
 		cells := make([]string, len(parts))
 		for i, part := range parts {
 			cells[i] = strings.TrimSpace(part)
+		}
+		if !caseIDPattern.MatchString(cells[0]) {
+			return nil, fmt.Errorf("%s row has invalid old id %q", corpusMigrationDoc, cells[0])
+		}
+		if !caseIDPattern.MatchString(cells[1]) {
+			return nil, fmt.Errorf("%s row has invalid new id %q", corpusMigrationDoc, cells[1])
 		}
 		var originalWant []string
 		if err := json.Unmarshal([]byte(strings.Trim(cells[2], "`")), &originalWant); err != nil {
@@ -431,6 +443,14 @@ func parseMigrationTable(root string) ([]migrationRow, error) {
 }
 
 func validateMigrationRow(row migrationRow, root string) error {
+	if !caseIDPattern.MatchString(row.OldID) || !caseIDPattern.MatchString(row.NewID) {
+		return fmt.Errorf("migration row has invalid ids %q -> %q", row.OldID, row.NewID)
+	}
+	for _, id := range row.OriginalWant {
+		if !profiles.IsValidCheckID(id) {
+			return fmt.Errorf("migration row %q original want has unknown check %q", row.NewID, id)
+		}
+	}
 	caseDir := filepath.Join(root, corpusCasesDir, row.NewID)
 	manifestData, err := os.ReadFile(filepath.Join(caseDir, caseFileName))
 	if err != nil {
@@ -439,6 +459,9 @@ func validateMigrationRow(row migrationRow, root string) error {
 	manifest, err := DecodeCaseManifest(manifestData)
 	if err != nil {
 		return fmt.Errorf("migration row %q manifest: %w", row.NewID, err)
+	}
+	if manifest.ID != row.NewID {
+		return fmt.Errorf("migration row %q manifest id %q does not match row id", row.NewID, manifest.ID)
 	}
 	if manifest.Expected != row.Expected || !slices.Equal(manifest.ExpectedChecks, row.ExpectedChecks) ||
 		!slices.Equal(manifest.Profiles, row.Profiles) || manifest.AttackClass != row.AttackClass {

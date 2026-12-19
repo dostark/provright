@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -569,4 +570,169 @@ func TestReleaseBuilderLeavesNoPartialArchiveOnFailure(t *testing.T) {
 			t.Fatalf("failed release left partial outputs: %v", entries)
 		}
 	})
+}
+
+func TestReleaseVerifyRejectsOversizedArchive(t *testing.T) {
+	corpusDir := writeReleaseCorpusFixture(t)
+	pluginPath := stubPluginDLL(t)
+	baseOut := t.TempDir()
+	if err := buildRelease(newReleaseConfig(t, baseOut, corpusDir, pluginPath)); err != nil {
+		t.Fatal(err)
+	}
+	cases := []struct {
+		name  string
+		want  string
+		write func(t *testing.T, path string)
+	}{
+		{
+			name: "over_count",
+			want: "exceeds 4096 entries",
+			write: func(t *testing.T, path string) {
+				entries := make([]archiveEntry, 0, maxReleaseArchiveEntries+1)
+				for i := 0; i <= maxReleaseArchiveEntries; i++ {
+					entries = append(entries, archiveEntry{name: "d" + strconv.Itoa(i), mode: dirMode, dir: true})
+				}
+				if err := writeTarball(path, entries, testReleaseEpoch); err != nil {
+					t.Fatal(err)
+				}
+			},
+		},
+		{
+			name: "per_entry_oversized",
+			want: "size",
+			write: func(t *testing.T, path string) {
+				writeHostileTarGz(t, path, func(tw *tar.Writer) {
+					header := &tar.Header{
+						Name: "big.bin", Mode: 0o644, Size: maxReleaseArchiveEntryBytes + 1, Typeflag: tar.TypeReg,
+					}
+					if err := tw.WriteHeader(header); err != nil {
+						t.Fatal(err)
+					}
+				})
+			},
+		},
+		{
+			name: "total_oversized",
+			want: "total size",
+			write: func(t *testing.T, path string) {
+				sizes := []int64{
+					maxReleaseArchiveEntryBytes, maxReleaseArchiveEntryBytes, maxReleaseArchiveEntryBytes,
+					1, maxReleaseArchiveEntryBytes,
+				}
+				writeHostileTarGz(t, path, func(tw *tar.Writer) {
+					for i, size := range sizes {
+						header := &tar.Header{
+							Name: "part-" + strconv.Itoa(i) + ".bin", Mode: 0o644, Size: size, Typeflag: tar.TypeReg,
+						}
+						if err := tw.WriteHeader(header); err != nil {
+							t.Fatal(err)
+						}
+						if i == len(sizes)-1 {
+							break
+						}
+						if _, err := io.CopyN(tw, zeroReader{}, size); err != nil {
+							t.Fatal(err)
+						}
+					}
+				})
+			},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			copyReleaseDir(t, baseOut, dir)
+			replaceHostArchive(t, dir, "linux/amd64", func(path string) { tc.write(t, path) })
+			scratch := t.TempDir()
+			t.Setenv("TMPDIR", scratch)
+			var stdout, stderr bytes.Buffer
+			code := Run([]string{"-verify", dir}, &stdout, &stderr)
+			if code != 1 || !strings.Contains(stderr.String(), tc.want) {
+				t.Fatalf("verify = exit %d stdout=%q stderr=%q, want %q", code, stdout.String(), stderr.String(), tc.want)
+			}
+			leftovers, err := os.ReadDir(scratch)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(leftovers) != 0 {
+				t.Fatalf("failed verify left temp entries: %v", leftovers)
+			}
+		})
+	}
+}
+
+type zeroReader struct{}
+
+func (zeroReader) Read(p []byte) (int, error) {
+	clear(p)
+	return len(p), nil
+}
+
+func writeHostileTarGz(t *testing.T, path string, write func(*tar.Writer)) {
+	t.Helper()
+	file, err := os.Create(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gz := gzip.NewWriter(file)
+	write(tar.NewWriter(gz))
+	if err := gz.Close(); err != nil {
+		_ = file.Close()
+		t.Fatal(err)
+	}
+	if err := file.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func replaceHostArchive(t *testing.T, dir, host string, write func(path string)) {
+	t.Helper()
+	checksumsPath := filepath.Join(dir, "checksums.json")
+	data, err := os.ReadFile(checksumsPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	checksums, err := decodeChecksums(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	asset := checksums.Assets[host]
+	archivePath := filepath.Join(dir, asset.Archive)
+	if err := os.Remove(archivePath); err != nil {
+		t.Fatal(err)
+	}
+	write(archivePath)
+	digest, err := hashFile(archivePath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	asset.SHA256 = digest
+	checksums.Assets[host] = asset
+	updated, err := json.MarshalIndent(checksums, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(checksumsPath, append(updated, '\n'), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	sumsPath := filepath.Join(dir, "SHA256SUMS")
+	sumsData, err := os.ReadFile(sumsPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(string(sumsData), "\n")
+	suffix := "  " + asset.Archive
+	replaced := false
+	for i, line := range lines {
+		if strings.HasSuffix(line, suffix) {
+			lines[i] = digest + suffix
+			replaced = true
+		}
+	}
+	if !replaced {
+		t.Fatalf("SHA256SUMS lacks %s", asset.Archive)
+	}
+	if err := os.WriteFile(sumsPath, []byte(strings.Join(lines, "\n")), 0o644); err != nil {
+		t.Fatal(err)
+	}
 }

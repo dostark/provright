@@ -197,6 +197,29 @@ func TestLoadCorpusRejectsHostileTar(t *testing.T) {
 			}
 		})
 	}
+	t.Run("directory_only_count", func(t *testing.T) {
+		dirEntries := make([]tarEntry, 0, maxCorpusFiles+1)
+		for i := 0; i <= maxCorpusFiles; i++ {
+			dirEntries = append(dirEntries, tarEntry{name: "base/d" + itoa(i) + "/", typeflag: tar.TypeDir})
+		}
+		tarPath := writeTarGz(t, dirEntries)
+		scratch := t.TempDir()
+		t.Setenv("TMPDIR", scratch)
+		_, cleanup, err := LoadCorpus(tarPath)
+		if cleanup != nil {
+			cleanup()
+		}
+		if err == nil || !strings.Contains(err.Error(), "exceeds 4096 entries") {
+			t.Fatalf("LoadCorpus directory-only archive error = %v, want entry limit", err)
+		}
+		leftovers, readErr := os.ReadDir(scratch)
+		if readErr != nil {
+			t.Fatal(readErr)
+		}
+		if len(leftovers) != 0 {
+			t.Fatalf("failed load left temp entries: %v", leftovers)
+		}
+	})
 }
 
 func itoa(n int) string {

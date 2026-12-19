@@ -326,6 +326,180 @@ func TestValidateCorpusRejectsExpectedCheckProfileMismatch(t *testing.T) {
 	}
 }
 
+func TestValidateCorpusRejectsMalformedMigrationRow(t *testing.T) {
+	t.Parallel()
+	t.Run("traversal_old_id", func(t *testing.T) {
+		t.Parallel()
+		root := copyCorpus(t)
+		rewriteMigrationCells(t, root, "clean", func(cells []string) {
+			cells[0] = "../clean"
+		})
+		err := ValidateCorpus(root)
+		if err == nil || !strings.Contains(err.Error(), "invalid old id") {
+			t.Fatalf("ValidateCorpus() = %v, want invalid old id error", err)
+		}
+	})
+	t.Run("traversal_new_id", func(t *testing.T) {
+		t.Parallel()
+		root := copyCorpus(t)
+		rewriteMigrationCells(t, root, "clean", func(cells []string) {
+			cells[1] = "../../clean"
+		})
+		err := ValidateCorpus(root)
+		if err == nil || !strings.Contains(err.Error(), "invalid new id") {
+			t.Fatalf("ValidateCorpus() = %v, want invalid new id error", err)
+		}
+	})
+	t.Run("manifest_id_mismatch", func(t *testing.T) {
+		t.Parallel()
+		root := copyCorpus(t)
+		path := filepath.Join(root, "cases", "clean", "case.json")
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var raw map[string]any
+		if err := json.Unmarshal(data, &raw); err != nil {
+			t.Fatal(err)
+		}
+		raw["id"] = "clean_mismatch"
+		data, err = json.Marshal(raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, data, filePermForTest); err != nil {
+			t.Fatal(err)
+		}
+		_, err = parseMigrationTable(root)
+		if err == nil || !strings.Contains(err.Error(), "manifest id") {
+			t.Fatalf("parseMigrationTable() = %v, want manifest id error", err)
+		}
+	})
+	t.Run("invalid_original_want", func(t *testing.T) {
+		t.Parallel()
+		root := copyCorpus(t)
+		rewriteMigrationCells(t, root, "clean", func(cells []string) {
+			cells[2] = "`[\"unknown\"]`"
+		})
+		err := ValidateCorpus(root)
+		if err == nil || !strings.Contains(err.Error(), "original want") {
+			t.Fatalf("ValidateCorpus() = %v, want invalid original want error", err)
+		}
+	})
+	t.Run("extra_column", func(t *testing.T) {
+		t.Parallel()
+		root := copyCorpus(t)
+		rewriteMigrationLine(t, root, "clean", func(line string) string {
+			return strings.TrimSuffix(line, "|") + "| extra |"
+		})
+		err := ValidateCorpus(root)
+		if err == nil || !strings.Contains(err.Error(), "columns") {
+			t.Fatalf("ValidateCorpus() = %v, want column count error", err)
+		}
+	})
+	t.Run("double_trailing_pipe", func(t *testing.T) {
+		t.Parallel()
+		root := copyCorpus(t)
+		rewriteMigrationLine(t, root, "clean", func(line string) string {
+			return line + "|"
+		})
+		err := ValidateCorpus(root)
+		if err == nil || !strings.Contains(err.Error(), "columns") {
+			t.Fatalf("ValidateCorpus() = %v, want column count error", err)
+		}
+	})
+	t.Run("missing_column", func(t *testing.T) {
+		t.Parallel()
+		root := copyCorpus(t)
+		rewriteMigrationLine(t, root, "clean", func(line string) string {
+			trimmed := strings.TrimSpace(line)
+			parts := strings.Split(trimmed[1:len(trimmed)-1], "|")
+			parts = parts[:len(parts)-1]
+			return "| " + strings.Join(parts, "|") + " |"
+		})
+		err := ValidateCorpus(root)
+		if err == nil || !strings.Contains(err.Error(), "columns") {
+			t.Fatalf("ValidateCorpus() = %v, want column count error", err)
+		}
+	})
+	t.Run("missing_trailing_border", func(t *testing.T) {
+		t.Parallel()
+		root := copyCorpus(t)
+		rewriteMigrationLine(t, root, "clean", func(line string) string {
+			return strings.TrimSuffix(strings.TrimSpace(line), "|")
+		})
+		err := ValidateCorpus(root)
+		if err == nil || !strings.Contains(err.Error(), "border") {
+			t.Fatalf("ValidateCorpus() = %v, want border error", err)
+		}
+	})
+	t.Run("missing_leading_border", func(t *testing.T) {
+		t.Parallel()
+		root := copyCorpus(t)
+		rewriteMigrationLine(t, root, "clean", func(line string) string {
+			return strings.TrimPrefix(strings.TrimSpace(line), "|")
+		})
+		err := ValidateCorpus(root)
+		if err == nil || !strings.Contains(err.Error(), "border") {
+			t.Fatalf("ValidateCorpus() = %v, want border error", err)
+		}
+	})
+}
+
+func migrationRowLine(t *testing.T, root, rowID string) (string, func(string)) {
+	t.Helper()
+	path := filepath.Join(root, corpusMigrationDoc)
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(string(data), "\n")
+	prefix := "| " + rowID + " | " + rowID + " |"
+	index := -1
+	for i, line := range lines {
+		if strings.HasPrefix(line, prefix) {
+			index = i
+			break
+		}
+	}
+	if index < 0 {
+		t.Fatalf("%s row %q not found", corpusMigrationDoc, rowID)
+	}
+	write := func(updated string) {
+		lines[index] = updated
+		if err := os.WriteFile(path, []byte(strings.Join(lines, "\n")), filePermForTest); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return lines[index], write
+}
+
+func rewriteMigrationLine(t *testing.T, root, rowID string, edit func(string) string) {
+	t.Helper()
+	line, write := migrationRowLine(t, root, rowID)
+	write(edit(line))
+}
+
+func rewriteMigrationCells(t *testing.T, root, rowID string, edit func([]string)) {
+	t.Helper()
+	rewriteMigrationLine(t, root, rowID, func(line string) string {
+		trimmed := strings.TrimSpace(line)
+		if !strings.HasPrefix(trimmed, "|") || !strings.HasSuffix(trimmed, "|") {
+			t.Fatalf("%s row %q is not bordered", corpusMigrationDoc, rowID)
+		}
+		parts := strings.Split(trimmed[1:len(trimmed)-1], "|")
+		if len(parts) != 9 {
+			t.Fatalf("%s row %q has %d columns, want 9", corpusMigrationDoc, rowID, len(parts))
+		}
+		cells := make([]string, len(parts))
+		for i, part := range parts {
+			cells[i] = strings.TrimSpace(part)
+		}
+		edit(cells)
+		return "| " + strings.Join(cells, " | ") + " |"
+	})
+}
+
 func TestPerCaseLockFixtures(t *testing.T) {
 	t.Parallel()
 	root := corpusRoot

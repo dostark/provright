@@ -32,15 +32,18 @@ import (
 )
 
 const (
-	releaseDafnyVersion = "4.11.0"
-	pluginDLLName       = "FormalGateFacts.dll"
-	archiveMode         = 0o644
-	binaryMode          = 0o755
-	dirMode             = 0o755
-	stagingPrefix       = ".dafnygate-release-"
-	verifyTempPrefix    = "dafnygate-release-verify-"
-	commandName         = "releasebundle"
-	supportsCopyBuffer  = 32 * 1024
+	releaseDafnyVersion         = "4.11.0"
+	pluginDLLName               = "FormalGateFacts.dll"
+	archiveMode                 = 0o644
+	binaryMode                  = 0o755
+	dirMode                     = 0o755
+	stagingPrefix               = ".dafnygate-release-"
+	verifyTempPrefix            = "dafnygate-release-verify-"
+	commandName                 = "releasebundle"
+	supportsCopyBuffer          = 32 * 1024
+	maxReleaseArchiveEntries    = 4096
+	maxReleaseArchiveEntryBytes = int64(64 << 20)
+	maxReleaseArchiveTotalBytes = int64(256 << 20)
 )
 
 var supportedHosts = []string{"linux/amd64", "linux/arm64", "darwin/amd64", "darwin/arm64"}
@@ -714,6 +717,8 @@ func extractArchiveTo(archivePath, destDir string) error {
 	defer func() { _ = root.Close() }()
 	tr := tar.NewReader(gz)
 	seen := map[string]bool{}
+	entryCount := 0
+	var totalBytes int64
 	for {
 		header, err := tr.Next()
 		if errors.Is(err, io.EOF) {
@@ -721,6 +726,10 @@ func extractArchiveTo(archivePath, destDir string) error {
 		}
 		if err != nil {
 			return err
+		}
+		entryCount++
+		if entryCount > maxReleaseArchiveEntries {
+			return fmt.Errorf("archive exceeds %d entries", maxReleaseArchiveEntries)
 		}
 		name := symbolsFreePath(header.Name, header.Typeflag == tar.TypeDir)
 		if name == "" {
@@ -730,6 +739,13 @@ func extractArchiveTo(archivePath, destDir string) error {
 			return fmt.Errorf("duplicate archive entry %q", name)
 		}
 		seen[name] = true
+		if header.Size < 0 || header.Size > maxReleaseArchiveEntryBytes {
+			return fmt.Errorf("archive entry %q size %d exceeds limit %d", name, header.Size, maxReleaseArchiveEntryBytes)
+		}
+		totalBytes += header.Size
+		if totalBytes > maxReleaseArchiveTotalBytes {
+			return fmt.Errorf("archive total size %d exceeds limit %d", totalBytes, maxReleaseArchiveTotalBytes)
+		}
 		switch header.Typeflag {
 		case tar.TypeDir:
 			if err := root.MkdirAll(name, dirMode); err != nil {
