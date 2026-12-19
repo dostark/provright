@@ -1,11 +1,11 @@
-// Command dafnygate runs the reference formal-layer gate.
+// Command provright runs the reference formal-layer gate.
 package main
 
 import (
 	"io"
 	"os"
 
-	"github.com/dostark/dafnygate/internal/gate"
+	"github.com/dostark/provright/internal/gate"
 )
 
 func main() {

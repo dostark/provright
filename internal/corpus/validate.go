@@ -14,7 +14,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/dostark/dafnygate/internal/profiles"
+	"github.com/dostark/provright/internal/profiles"
 )
 
 const (

@@ -14,7 +14,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/dostark/dafnygate/internal/corpus"
+	"github.com/dostark/provright/internal/corpus"
 )
 
 const testReleaseEpoch = int64(1704067200)
@@ -177,7 +177,7 @@ func TestReleaseBundlesAllSupportedHosts(t *testing.T) {
 	}
 	for _, host := range supportedHosts {
 		goos, goarch, _ := strings.Cut(host, "/")
-		archivePath := filepath.Join(outDir, "dafnygate-0.1.0-"+goos+"-"+goarch+".tar.gz")
+		archivePath := filepath.Join(outDir, "provright-0.1.0-"+goos+"-"+goarch+".tar.gz")
 		entries := readTarEntries(t, archivePath)
 		names := make([]string, len(entries))
 		for i, entry := range entries {
@@ -195,16 +195,16 @@ func TestReleaseBundlesAllSupportedHosts(t *testing.T) {
 				t.Errorf("%s entry %s is empty", host, entry.name)
 			}
 		}
-		if !slices.Equal(names, []string{"dafnygate", "dafnygate-corpus"}) {
+		if !slices.Equal(names, []string{"provright", "provright-corpus"}) {
 			t.Errorf("%s archive entries = %v", host, names)
 		}
 	}
-	pluginEntries := readTarEntries(t, filepath.Join(outDir, "dafnygate-plugin-0.1.0-dafny4.11.0.tar.gz"))
+	pluginEntries := readTarEntries(t, filepath.Join(outDir, "provright-plugin-0.1.0-dafny4.11.0.tar.gz"))
 	if len(pluginEntries) != 1 || pluginEntries[0].name != pluginDLLName ||
 		!bytes.Equal(pluginEntries[0].data, pluginBytes) || pluginEntries[0].mode != archiveMode {
 		t.Fatalf("plugin archive entries = %+v", pluginEntries)
 	}
-	corpusEntries := readTarEntries(t, filepath.Join(outDir, "dafnygate-corpus-0.1.0.tar.gz"))
+	corpusEntries := readTarEntries(t, filepath.Join(outDir, "provright-corpus-0.1.0.tar.gz"))
 	entryMap := map[string]tarEntry{}
 	for _, entry := range corpusEntries {
 		entryMap[entry.name] = entry
@@ -355,7 +355,7 @@ func TestReleaseChecksumVerification(t *testing.T) {
 		{
 			name: "archive",
 			mutate: func(t *testing.T, dir string) {
-				path := filepath.Join(dir, "dafnygate-0.1.0-linux-amd64.tar.gz")
+				path := filepath.Join(dir, "provright-0.1.0-linux-amd64.tar.gz")
 				data, err := os.ReadFile(path)
 				if err != nil {
 					t.Fatal(err)
@@ -381,7 +381,7 @@ func TestReleaseChecksumVerification(t *testing.T) {
 				assets := raw["assets"].(map[string]any)
 				linux := assets["linux/amd64"].(map[string]any)
 				binaries := linux["binaries"].(map[string]any)
-				binaries["dafnygate"] = strings.Repeat("0", 64)
+				binaries["provright"] = strings.Repeat("0", 64)
 				data, err = json.MarshalIndent(raw, "", "  ")
 				if err != nil {
 					t.Fatal(err)
@@ -488,7 +488,7 @@ func TestReleaseChecksumsJSONMatchesExtractedArtifacts(t *testing.T) {
 		if err := extractArchiveTo(filepath.Join(outDir, asset.Archive), extractDir); err != nil {
 			t.Fatal(err)
 		}
-		for _, binary := range []string{"dafnygate", "dafnygate-corpus"} {
+		for _, binary := range []string{"provright", "provright-corpus"} {
 			digest, err := hashFile(filepath.Join(extractDir, binary))
 			if err != nil {
 				t.Fatal(err)

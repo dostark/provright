@@ -14,7 +14,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/dostark/dafnygate/internal/profiles"
+	"github.com/dostark/provright/internal/profiles"
 )
 
 const corpusRoot = "../../corpus"

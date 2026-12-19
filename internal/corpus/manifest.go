@@ -11,7 +11,7 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/dostark/dafnygate/internal/profiles"
+	"github.com/dostark/provright/internal/profiles"
 )
 
 // Verdict is the expected gate outcome for a corpus case.

@@ -47,7 +47,7 @@ func TestModuleIsStdlibOnly(t *testing.T) {
 	}
 	for _, pkg := range strings.Fields(string(out)) {
 		first, _, _ := strings.Cut(pkg, "/")
-		if strings.Contains(first, ".") && pkg != "github.com/dostark/dafnygate" && !strings.HasPrefix(pkg, "github.com/dostark/dafnygate/") {
+		if strings.Contains(first, ".") && pkg != "github.com/dostark/provright" && !strings.HasPrefix(pkg, "github.com/dostark/provright/") {
 			t.Errorf("package %q is outside the standard library or module", pkg)
 		}
 	}

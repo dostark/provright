@@ -34,7 +34,7 @@ const (
 	commandDigest  = "digest"
 	commandVersion = "version"
 	defaultDafny   = "dafny"
-	scratchPrefix  = "formalgate-"
+	scratchPrefix  = "provright-"
 	jsonIndent     = "  "
 )
 
@@ -42,9 +42,9 @@ const (
 var toolVersion = "0.1.0"
 
 var (
-	errUsage = errors.New("usage: dafnygate check [-profile file] -plugin dll [-dafny path] [-lock file] [-approved file] " +
-		"[-go-module-name name] [-resource-limit n] <dafny-folder> | dafnygate digest [-profile file] -plugin dll " +
-		"[-dafny path] <dafny-folder> | dafnygate version")
+	errUsage = errors.New("usage: provright check [-profile file] -plugin dll [-dafny path] [-lock file] [-approved file] " +
+		"[-go-module-name name] [-resource-limit n] <dafny-folder> | provright digest [-profile file] -plugin dll " +
+		"[-dafny path] <dafny-folder> | provright version")
 	errProblems = errors.New("the formal component breaks the rules above")
 )
 
@@ -104,7 +104,7 @@ func normalizeOptions(opts options) options {
 // Run runs the formal gate command line and returns the process exit code.
 func Run(args []string, stdout, stderr io.Writer) int {
 	if err := dispatch(context.Background(), args, stdout); err != nil {
-		_, _ = fmt.Fprintln(stderr, "formalgate:", err)
+		_, _ = fmt.Fprintln(stderr, "provright:", err)
 		if errors.Is(err, errUsage) {
 			return exitUsage
 		}
@@ -121,7 +121,7 @@ func dispatch(ctx context.Context, args []string, out io.Writer) error {
 		if len(args) != 1 {
 			return errUsage
 		}
-		_, err := fmt.Fprintf(out, "dafnygate %s\ndafny %s\n", toolVersion, pinnedVersion)
+		_, err := fmt.Fprintf(out, "provright %s\ndafny %s\n", toolVersion, pinnedVersion)
 		return err
 	}
 	flags := flag.NewFlagSet(args[0], flag.ContinueOnError)
@@ -273,7 +273,7 @@ func report(out io.Writer, dir string, problems []problem) error {
 	if len(problems) > 0 {
 		return errProblems
 	}
-	if _, err := fmt.Fprintf(out, "formalgate ok: %s\n", dir); err != nil {
+	if _, err := fmt.Fprintf(out, "provright ok: %s\n", dir); err != nil {
 		return fmt.Errorf("write the report: %w", err)
 	}
 	return nil

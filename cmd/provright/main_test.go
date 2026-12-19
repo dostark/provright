@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/dostark/dafnygate/internal/corpus"
+	"github.com/dostark/provright/internal/corpus"
 )
 
 const liveFixtureModule = "example.com/formal/internal/verified/runlifecycle"
@@ -39,9 +39,9 @@ func corpusDirForGate(t *testing.T) string {
 
 func liveGateTools(t *testing.T) (dafny, plugin string) {
 	t.Helper()
-	dafny, plugin = os.Getenv("DAFNYGATE_DAFNY"), os.Getenv("DAFNYGATE_PLUGIN")
+	dafny, plugin = os.Getenv("PROVRIGHT_DAFNY"), os.Getenv("PROVRIGHT_PLUGIN")
 	if dafny == "" || plugin == "" {
-		t.Skip("set DAFNYGATE_DAFNY and DAFNYGATE_PLUGIN to run live reference gate tests")
+		t.Skip("set PROVRIGHT_DAFNY and PROVRIGHT_PLUGIN to run live reference gate tests")
 	}
 	return dafny, plugin
 }
@@ -160,7 +160,7 @@ func TestProfileSelectsBackendAndRules(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("target_backend none exit = %d, stdout=%q stderr=%q", code, stdout, stderr)
 	}
-	if !strings.Contains(stdout, "formalgate ok") {
+	if !strings.Contains(stdout, "provright ok") {
 		t.Fatalf("target_backend none output = %q", stdout)
 	}
 	goProfile := writeProfileFile(t, map[string]any{"profiles": []string{"core-soundness", "codegen-go"}})
@@ -249,7 +249,7 @@ func TestProfileDafnyVersionAndSuffixes(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("custom suffix profile = exit %d stdout=%q stderr=%q", code, stdout, stderr)
 	}
-	if !strings.Contains(stdout, "formalgate ok") {
+	if !strings.Contains(stdout, "provright ok") {
 		t.Fatalf("custom suffix output = %q", stdout)
 	}
 	defaultProfile := writeProfileFile(t, map[string]any{})
@@ -319,7 +319,7 @@ func TestProfileGoModuleNameDefaultAndOverride(t *testing.T) {
 
 func TestVersionCommandReportsPinnedVersions(t *testing.T) {
 	code, stdout, stderr := runGate([]string{"version"})
-	if code != 0 || stderr != "" || stdout != "dafnygate 0.1.0\ndafny 4.11.0\n" {
+	if code != 0 || stderr != "" || stdout != "provright 0.1.0\ndafny 4.11.0\n" {
 		t.Fatalf("version = exit %d stdout=%q stderr=%q", code, stdout, stderr)
 	}
 	code, stdout, stderr = runGate([]string{"version", "extra"})
@@ -364,7 +364,7 @@ func TestCheckAndDigestFlagsPreserveExistingBehavior(t *testing.T) {
 	baseLockPath := filepath.Join(corpusDirForGate(t), "base", "runlifecycle", "lock.json")
 	code, stdout, stderr = runGate([]string{"check", "-plugin", plugin, "-dafny", dafny,
 		"-lock", baseLockPath, clean.DafnyDir})
-	if code != 0 || !strings.Contains(stdout, "formalgate ok") {
+	if code != 0 || !strings.Contains(stdout, "provright ok") {
 		t.Fatalf("base check = exit %d stdout=%q stderr=%q", code, stdout, stderr)
 	}
 	weaker := materializeCaseForGate(t, "weaker_ensures")

@@ -1,4 +1,4 @@
-// Command releasebundle builds deterministic release archives for dafnygate
+// Command releasebundle builds deterministic release archives for provright
 // and verifies a release directory against its SHA256SUMS and checksums.json.
 //
 // Boundary: tool. It builds host binaries into a staging directory, writes
@@ -28,7 +28,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/dostark/dafnygate/internal/corpus"
+	"github.com/dostark/provright/internal/corpus"
 )
 
 const (
@@ -37,8 +37,8 @@ const (
 	archiveMode                 = 0o644
 	binaryMode                  = 0o755
 	dirMode                     = 0o755
-	stagingPrefix               = ".dafnygate-release-"
-	verifyTempPrefix            = "dafnygate-release-verify-"
+	stagingPrefix               = ".provright-release-"
+	verifyTempPrefix            = "provright-release-verify-"
 	commandName                 = "releasebundle"
 	supportsCopyBuffer          = 32 * 1024
 	maxReleaseArchiveEntries    = 4096
@@ -237,7 +237,7 @@ func buildRelease(cfg releaseConfig) error {
 			return err
 		}
 		binaries := map[string][]byte{}
-		for _, command := range []string{"dafnygate", "dafnygate-corpus"} {
+		for _, command := range []string{"provright", "provright-corpus"} {
 			outPath := filepath.Join(binDir, command)
 			if err := buildBinary(moduleRoot, target, command, outPath, cfg.Version); err != nil {
 				return err
@@ -248,10 +248,10 @@ func buildRelease(cfg releaseConfig) error {
 			}
 			binaries[command] = data
 		}
-		archiveName := fmt.Sprintf("dafnygate-%s-%s-%s.tar.gz", cfg.Version, goos, goarch)
+		archiveName := fmt.Sprintf("provright-%s-%s-%s.tar.gz", cfg.Version, goos, goarch)
 		entries := []archiveEntry{
-			{name: "dafnygate", mode: binaryMode, data: binaries["dafnygate"]},
-			{name: "dafnygate-corpus", mode: binaryMode, data: binaries["dafnygate-corpus"]},
+			{name: "provright", mode: binaryMode, data: binaries["provright"]},
+			{name: "provright-corpus", mode: binaryMode, data: binaries["provright-corpus"]},
 		}
 		archivePath := filepath.Join(staging, archiveName)
 		if err := writeTarball(archivePath, entries, cfg.SourceDateEpoch); err != nil {
@@ -271,7 +271,7 @@ func buildRelease(cfg releaseConfig) error {
 		outputs = append(outputs, archiveName)
 	}
 
-	pluginArchiveName := fmt.Sprintf("dafnygate-plugin-%s-dafny%s.tar.gz", cfg.Version, releaseDafnyVersion)
+	pluginArchiveName := fmt.Sprintf("provright-plugin-%s-dafny%s.tar.gz", cfg.Version, releaseDafnyVersion)
 	pluginArchivePath := filepath.Join(staging, pluginArchiveName)
 	pluginEntries := []archiveEntry{{name: pluginDLLName, mode: archiveMode, data: pluginBytes}}
 	if err := writeTarball(pluginArchivePath, pluginEntries, cfg.SourceDateEpoch); err != nil {
@@ -287,7 +287,7 @@ func buildRelease(cfg releaseConfig) error {
 	}
 	outputs = append(outputs, pluginArchiveName)
 
-	corpusArchiveName := fmt.Sprintf("dafnygate-corpus-%s.tar.gz", cfg.Version)
+	corpusArchiveName := fmt.Sprintf("provright-corpus-%s.tar.gz", cfg.Version)
 	corpusArchivePath := filepath.Join(staging, corpusArchiveName)
 	if err := writeTarball(corpusArchivePath, corpusEntries, cfg.SourceDateEpoch); err != nil {
 		return fmt.Errorf("write %s: %w", corpusArchiveName, err)
@@ -324,7 +324,7 @@ func buildRelease(cfg releaseConfig) error {
 }
 
 func buildBinary(moduleRoot string, target buildTarget, command, outPath, version string) error {
-	ldflags := "-X github.com/dostark/dafnygate/internal/gate.toolVersion=" + version
+	ldflags := "-X github.com/dostark/provright/internal/gate.toolVersion=" + version
 	args := []string{"build", "-trimpath", "-buildvcs=false", "-ldflags", ldflags, "-o", outPath, "./cmd/" + command}
 	cmd := exec.Command("go", args...)
 	cmd.Dir = moduleRoot
@@ -512,12 +512,12 @@ func findModuleRoot() (string, error) {
 	}
 	for {
 		data, err := os.ReadFile(filepath.Join(dir, "go.mod"))
-		if err == nil && strings.Contains(string(data), "module github.com/dostark/dafnygate") {
+		if err == nil && strings.Contains(string(data), "module github.com/dostark/provright") {
 			return dir, nil
 		}
 		parent := filepath.Dir(dir)
 		if parent == dir {
-			return "", errors.New("dafnygate go.mod not found")
+			return "", errors.New("provright go.mod not found")
 		}
 		dir = parent
 	}
@@ -543,7 +543,7 @@ func decodeChecksums(data []byte) (Checksums, error) {
 	for _, host := range supportedHosts {
 		asset, ok := checksums.Assets[host]
 		if !ok || asset.Archive == "" || !isHexDigest(asset.SHA256) || len(asset.Binaries) != 2 ||
-			!isHexDigest(asset.Binaries["dafnygate"]) || !isHexDigest(asset.Binaries["dafnygate-corpus"]) {
+			!isHexDigest(asset.Binaries["provright"]) || !isHexDigest(asset.Binaries["provright-corpus"]) {
 			return checksums, fmt.Errorf("checksums.json has an invalid asset for %s", host)
 		}
 	}
@@ -656,10 +656,10 @@ func verifyRelease(dir string) error {
 		if err := extractArchiveTo(filepath.Join(dir, asset.Archive), extractDir); err != nil {
 			return fmt.Errorf("extract %s: %w", asset.Archive, err)
 		}
-		if err := checkExtractedLayout(extractDir, []string{"dafnygate", "dafnygate-corpus"}, false); err != nil {
+		if err := checkExtractedLayout(extractDir, []string{"provright", "provright-corpus"}, false); err != nil {
 			return fmt.Errorf("%s layout: %w", asset.Archive, err)
 		}
-		for _, binary := range []string{"dafnygate", "dafnygate-corpus"} {
+		for _, binary := range []string{"provright", "provright-corpus"} {
 			actual, err := hashFile(filepath.Join(extractDir, binary))
 			if err != nil {
 				return err

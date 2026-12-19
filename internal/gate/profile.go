@@ -8,7 +8,7 @@ import (
 	"io"
 	"strings"
 
-	"github.com/dostark/dafnygate/internal/profiles"
+	"github.com/dostark/provright/internal/profiles"
 )
 
 // Profile aliases the closed profile contract.

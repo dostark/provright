@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/dostark/dafnygate/internal/corpus"
+	"github.com/dostark/provright/internal/corpus"
 )
 
 // Fixture names.
@@ -27,9 +27,9 @@ const (
 	noFacts       = "null"
 	fixtureModule = "example.com/formal/internal/verified/runlifecycle"
 	csvHeader     = "TestResult.DisplayName,TestResult.Outcome"
-	envDafny      = "DAFNYGATE_DAFNY"
-	envPlugin     = "DAFNYGATE_PLUGIN"
-	envUpdate     = "DAFNYGATE_UPDATE"
+	envDafny      = "PROVRIGHT_DAFNY"
+	envPlugin     = "PROVRIGHT_PLUGIN"
+	envUpdate     = "PROVRIGHT_UPDATE"
 	corpusDirName = "corpus"
 	recordingDir  = "recordings/dafny-4.11.0"
 )
@@ -418,7 +418,7 @@ func caseFacts(t *testing.T, c *component, name, recordings string) []problem {
 
 // TestCorpusLiveDafny runs the pinned Dafny binary on each corpus case with contradictory-assumption
 // warnings enabled. It checks every rule and that the recorded reports match the live ones; with
-// DAFNYGATE_UPDATE=1 it rewrites the recordings instead.
+// PROVRIGHT_UPDATE=1 it rewrites the recordings instead.
 func TestCorpusLiveDafny(t *testing.T) {
 	t.Parallel()
 	liveTools(t)

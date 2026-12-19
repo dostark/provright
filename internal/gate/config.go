@@ -1,6 +1,6 @@
 package gate
 
-import "github.com/dostark/dafnygate/internal/profiles"
+import "github.com/dostark/provright/internal/profiles"
 
 // gateConfig is the resolved profile configuration shared by rules and the Dafny runner.
 type gateConfig struct {

@@ -471,17 +471,17 @@ func repoRootForRunner(t *testing.T) string {
 }
 
 func TestRunnerLiveAgainstReferenceGate(t *testing.T) {
-	dafnyPath := os.Getenv("DAFNYGATE_DAFNY")
-	pluginPath := os.Getenv("DAFNYGATE_PLUGIN")
+	dafnyPath := os.Getenv("PROVRIGHT_DAFNY")
+	pluginPath := os.Getenv("PROVRIGHT_PLUGIN")
 	if dafnyPath == "" || pluginPath == "" {
-		t.Skip("set DAFNYGATE_DAFNY and DAFNYGATE_PLUGIN to run the live reference-gate runner test")
+		t.Skip("set PROVRIGHT_DAFNY and PROVRIGHT_PLUGIN to run the live reference-gate runner test")
 	}
 	root := repoRootForRunner(t)
-	bin := filepath.Join(t.TempDir(), "dafnygate")
-	build := exec.Command("go", "build", "-o", bin, "./cmd/dafnygate")
+	bin := filepath.Join(t.TempDir(), "provright")
+	build := exec.Command("go", "build", "-o", bin, "./cmd/provright")
 	build.Dir = root
 	if out, err := build.CombinedOutput(); err != nil {
-		t.Fatalf("build dafnygate: %v\n%s", err, out)
+		t.Fatalf("build provright: %v\n%s", err, out)
 	}
 	profilePath := filepath.Join(t.TempDir(), "profile.json")
 	profile := map[string]any{

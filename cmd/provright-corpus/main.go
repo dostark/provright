@@ -1,4 +1,4 @@
-// Command dafnygate-corpus runs the black-box conformance corpus against an
+// Command provright-corpus runs the black-box conformance corpus against an
 // external gate command.
 //
 // Boundary: tool. It reads a validated corpus, materializes each selected case
@@ -23,13 +23,13 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/dostark/dafnygate/internal/corpus"
-	"github.com/dostark/dafnygate/internal/profiles"
+	"github.com/dostark/provright/internal/corpus"
+	"github.com/dostark/provright/internal/profiles"
 )
 
 const (
 	defaultParallel      = 1
-	commandName          = "dafnygate-corpus"
+	commandName          = "provright-corpus"
 	placeholderDafnyDir  = "{dafny_dir}"
 	placeholderLock      = "{lock}"
 	placeholderApproved  = "{approved}"

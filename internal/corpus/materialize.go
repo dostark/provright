@@ -10,7 +10,7 @@ import (
 	"strings"
 )
 
-const materializeTempPrefix = "dafnygate-corpus-"
+const materializeTempPrefix = "provright-corpus-"
 
 // MaterializedCase holds the paths of one isolated case component.
 type MaterializedCase struct {

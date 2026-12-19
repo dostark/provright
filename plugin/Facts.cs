@@ -2,7 +2,7 @@
 // reads the parsed program before resolution and writes the facts that the gate's rules read: the
 // tokens of each file from Dafny's own scanner, the includes, the modules with their declarations,
 // and every node of the parse tree with the features that the allowed subset forbids. It decides
-// nothing: the standalone dafnygate reference gate applies the rules.
+// nothing: the standalone provright reference gate applies the rules.
 
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -14,7 +14,7 @@ public sealed class FormalGateFacts : PluginConfiguration {
 
   public override void ParseArguments(string[] args) {
     if (args.Length != 1) {
-      throw new ArgumentException("formalgate facts: pass one argument, the output file");
+      throw new ArgumentException("provright facts: pass one argument, the output file");
     }
     output = args[0];
   }

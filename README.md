@@ -1,14 +1,14 @@
-# dafnygate
+# provright
 
-[![CI](https://github.com/dostark/dafnygate/actions/workflows/ci.yml/badge.svg)](https://github.com/dostark/dafnygate/actions/workflows/ci.yml)
+[![CI](https://github.com/dostark/provright/actions/workflows/ci.yml/badge.svg)](https://github.com/dostark/provright/actions/workflows/ci.yml)
 
-`dafnygate` is a standalone, reusable Dafny verification gate and escape corpus. The gate checks
+`provright` is a standalone, reusable Dafny verification gate and escape corpus. The gate checks
 the `dafny` folder of one formal component against a fixed rule set: module structure, the allowed
 Dafny subset, imports, method witnesses, canonical file locks, `dafny verify`, `dafny audit`
 approvals, and the committed Go translation. The corpus holds known-good and known-bad cases so
 that another gate implementation can be tested for conformance against it.
 
-The project uses the Go module path `github.com/dostark/dafnygate`, Go 1.27.5, and no external Go
+The project uses the Go module path `github.com/dostark/provright`, Go 1.27.5, and no external Go
 module dependencies.
 
 ## Contents
@@ -27,13 +27,13 @@ module dependencies.
 
 ### Install
 
-Release assets are published at <https://github.com/dostark/dafnygate/releases>:
+Release assets are published at <https://github.com/dostark/provright/releases>:
 
 | Asset | Contents |
 | --- | --- |
-| `dafnygate-<version>-<os>-<arch>.tar.gz` | the `dafnygate` gate and the `dafnygate-corpus` runner |
-| `dafnygate-plugin-<version>-dafny4.11.0.tar.gz` | the `FormalGateFacts.dll` fact extractor plugin |
-| `dafnygate-corpus-<version>.tar.gz` | the portable corpus |
+| `provright-<version>-<os>-<arch>.tar.gz` | the `provright` gate and the `provright-corpus` runner |
+| `provright-plugin-<version>-dafny4.11.0.tar.gz` | the `FormalGateFacts.dll` fact extractor plugin |
+| `provright-corpus-<version>.tar.gz` | the portable corpus |
 
 The plugin is built against Dafny 4.11.0, and the gate expects that Dafny version. Verify a
 download against `SHA256SUMS` as described in [Release bundles](#release-bundles).
@@ -44,10 +44,10 @@ Pass the `dafny` folder of one component: the folder that holds its `.dfy` files
 name is the name of the parent folder.
 
 ```bash
-dafnygate check -plugin /path/to/FormalGateFacts.dll path/to/component/dafny
+provright check -plugin /path/to/FormalGateFacts.dll path/to/component/dafny
 ```
 
-`dafnygate` runs `dafny` from `PATH` by default. Pass `-dafny /path/to/dafny` to select the pinned
+`provright` runs `dafny` from `PATH` by default. Pass `-dafny /path/to/dafny` to select the pinned
 binary. `-lock` and `-approved` are optional: without `-lock` the lock check does nothing, and
 without `-approved` no audit finding is approved. The remaining flags are listed under
 [Reference gate](#reference-gate).
@@ -60,7 +60,7 @@ without `-approved` no audit finding is approved. The remaining flags are listed
 | `1` | a check failed, or a runtime error occurred |
 | `2` | usage or configuration error |
 
-On success the gate prints `formalgate ok: <dafny-folder>`. On failure it prints one line per
+On success the gate prints `provright ok: <dafny-folder>`. On failure it prints one line per
 problem and exits `1`:
 
 ```text
@@ -68,7 +68,7 @@ lock: RunLifecycleModel.dfy: the canonical digest differs from the lock: a contr
 ```
 
 Each problem line has the form `<check>: <file>[:<line>]: <message>`. A usage or configuration
-error prints a `formalgate: ...` message on stderr and exits `2`.
+error prints a `provright: ...` message on stderr and exits `2`.
 
 ## Checks and profiles
 
@@ -97,8 +97,8 @@ selected, while folder, resolution, version, and module-role prerequisites still
 
 ## Layout
 
-- `cmd/dafnygate/` — reference gate command line entry point.
-- `cmd/dafnygate-corpus/` — black-box conformance runner entry point.
+- `cmd/provright/` — reference gate command line entry point.
+- `cmd/provright-corpus/` — black-box conformance runner entry point.
 - `cmd/releasebundle/` — deterministic release bundler entry point.
 - `internal/profiles/` — closed profile and check identifier contracts.
 - `internal/corpus/` — portable corpus manifest schema and decoders.
@@ -117,7 +117,7 @@ Build the fact extractor plugin against the pinned Dafny 4.11.0 installation:
 
 ```bash
 dotnet build plugin/FormalGateFacts.csproj -c Release \
-  -p:DafnyHome="$HOME/.local/dafny/current" -o .build/formalgate-plugin
+  -p:DafnyHome="$HOME/.local/dafny/current" -o .build/provright-plugin
 ```
 
 ## Reference gate
@@ -125,13 +125,13 @@ dotnet build plugin/FormalGateFacts.csproj -c Release \
 The reference gate has three commands:
 
 ```bash
-dafnygate check [-profile file] -plugin dll [-dafny path] [-lock file] [-approved file] \
+provright check [-profile file] -plugin dll [-dafny path] [-lock file] [-approved file] \
   [-go-module-name name] [-resource-limit n] <dafny-folder>
-dafnygate digest [-profile file] -plugin dll [-dafny path] <dafny-folder>
-dafnygate version
+provright digest [-profile file] -plugin dll [-dafny path] <dafny-folder>
+provright version
 ```
 
-`version` prints exactly `dafnygate 0.1.0` and `dafny 4.11.0`. Exit codes are `0` success, `1`
+`version` prints exactly `provright 0.1.0` and `dafny 4.11.0`. Exit codes are `0` success, `1`
 problems/mismatch/runtime error, and `2` usage or configuration error. `digest` prints a JSON
 object mapping each locked model/contracts file to its canonical token digest; with `-profile`
 it applies the profile's suffixes and expected Dafny version so custom-suffix consumers can
@@ -190,19 +190,19 @@ warning mode, as recorded in `MIGRATION.md`.
 ### Recordings and live tests
 
 The corpus recordings are regenerated against pinned Dafny 4.11.0. Live tests read
-`DAFNYGATE_DAFNY` for the Dafny binary, `DAFNYGATE_PLUGIN` for the built
-`FormalGateFacts.dll`, and `DAFNYGATE_UPDATE=1` to rewrite the `facts.json`, `verify.csv`,
-and `audit.txt` recordings under `recordings/dafny-4.11.0/`. `DAFNYGATE_UPDATE=1` does not
+`PROVRIGHT_DAFNY` for the Dafny binary, `PROVRIGHT_PLUGIN` for the built
+`FormalGateFacts.dll`, and `PROVRIGHT_UPDATE=1` to rewrite the `facts.json`, `verify.csv`,
+and `audit.txt` recordings under `recordings/dafny-4.11.0/`. `PROVRIGHT_UPDATE=1` does not
 update committed `tree/` fixtures; regenerate those separately from a fresh Dafny Go
 translation when the expected generated tree intentionally changes.
 
 ## Black-box conformance runner
 
-`dafnygate-corpus` validates an external gate command against the portable corpus without a
+`provright-corpus` validates an external gate command against the portable corpus without a
 shell interpreter:
 
 ```bash
-go run ./cmd/dafnygate-corpus \
+go run ./cmd/provright-corpus \
   --corpus corpus \
   --profiles core-soundness,lock-canonicalization,subset-pure,codegen-go \
   --gate-cmd ./gate \
@@ -245,27 +245,27 @@ host and fails closed in consumers). The plugin archive requires a prebuilt
 
 ```bash
 dotnet build plugin/FormalGateFacts.csproj -c Release --nologo -v quiet \
-  -p:DafnyHome="$HOME/.local/dafny/current" -o .build/formalgate-plugin
+  -p:DafnyHome="$HOME/.local/dafny/current" -o .build/provright-plugin
 go run ./cmd/releasebundle \
   -version 0.1.0 -tag v0.1.0 -out dist \
-  -plugin-dll "$PWD/.build/formalgate-plugin/FormalGateFacts.dll" \
+  -plugin-dll "$PWD/.build/provright-plugin/FormalGateFacts.dll" \
   -source-date-epoch 1704067200
 ```
 
 `-source-date-epoch` defaults to `SOURCE_DATE_EPOCH` when set or `0` otherwise; CI and release
 manifests pass the fixed epoch `1704067200`. Binaries are built with `CGO_ENABLED=0`,
-`-trimpath`, `-buildvcs=false`, and `-ldflags -X github.com/dostark/dafnygate/internal/gate.toolVersion=<version>`.
+`-trimpath`, `-buildvcs=false`, and `-ldflags -X github.com/dostark/provright/internal/gate.toolVersion=<version>`.
 Tarballs use sorted entries, zero uid/gid, mtime `<source-date-epoch>`, fixed modes, and a fixed
 gzip header. Outputs are staged and only moved into `-out` after all artifacts and checksums are
 complete; failures leave the output directory without partial archives or `checksums.json`.
 
 Release assets and root layouts:
 
-- `dafnygate-<version>-<os>-<arch>.tar.gz`: regular files `dafnygate` and `dafnygate-corpus`
+- `provright-<version>-<os>-<arch>.tar.gz`: regular files `provright` and `provright-corpus`
   (mode `0755`) at the archive root.
-- `dafnygate-plugin-<version>-dafny4.11.0.tar.gz`: regular file `FormalGateFacts.dll`
+- `provright-plugin-<version>-dafny4.11.0.tar.gz`: regular file `FormalGateFacts.dll`
   (mode `0644`) at the root.
-- `dafnygate-corpus-<version>.tar.gz`: `base/`, `cases/`, and `MIGRATION.md` at the root, with
+- `provright-corpus-<version>.tar.gz`: `base/`, `cases/`, and `MIGRATION.md` at the root, with
   no `recordings/` and no source-only `go.mod`.
 - `SHA256SUMS`: sorted `<64-hex>  <filename>` lines for every archive.
 - `checksums.json`: the deterministic lock-input manifest with fields `version`, `tag`,
@@ -285,8 +285,8 @@ CI runs on every push and pull request with pinned Go `1.27.5`, .NET `8.0.x`, Da
 `4.11.0` (verified archive SHA-256
 `a46a9ff7cdd720f7955854c78e95df13f4cfe6b80691b05f8654fe19e8267179`), `goimports@v0.53.0`,
 and `govulncheck@v1.10.0`. It runs offline unit tests, vulnerability scanning, live 119-case
-conformance, and live reference-gate CLI and black-box runner tests with `DAFNYGATE_DAFNY`,
-`DAFNYGATE_PLUGIN`, and `DAFNYGATE_UPDATE=0`, then builds the release bundle with epoch
+conformance, and live reference-gate CLI and black-box runner tests with `PROVRIGHT_DAFNY`,
+`PROVRIGHT_PLUGIN`, and `PROVRIGHT_UPDATE=0`, then builds the release bundle with epoch
 `1704067200` and verifies it with both `sha256sum -c SHA256SUMS` and
 `releasebundle -verify dist`.
 

@@ -284,7 +284,7 @@ func TestMigrateScriptRequiresCheckoutMarker(t *testing.T) {
 			t.Fatal(err)
 		}
 		output, err := runScript(t, "--source", t.TempDir(), "--dest", dest, "--reset")
-		if err == nil || !strings.Contains(output, "module github.com/dostark/dafnygate") {
+		if err == nil || !strings.Contains(output, "module github.com/dostark/provright") {
 			t.Fatalf("wrong module result = err %v output %q, want module refusal", err, output)
 		}
 		assertSentinels(t, corpusSentinel, recordingsSentinel)
@@ -292,7 +292,7 @@ func TestMigrateScriptRequiresCheckoutMarker(t *testing.T) {
 	t.Run("existing_without_reset", func(t *testing.T) {
 		t.Parallel()
 		dest := t.TempDir()
-		if err := os.WriteFile(filepath.Join(dest, "go.mod"), []byte("module github.com/dostark/dafnygate\n"), 0o644); err != nil {
+		if err := os.WriteFile(filepath.Join(dest, "go.mod"), []byte("module github.com/dostark/provright\n"), 0o644); err != nil {
 			t.Fatal(err)
 		}
 		corpusSentinel, recordingsSentinel := writeSentinels(t, dest)

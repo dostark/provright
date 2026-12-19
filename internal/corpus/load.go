@@ -20,7 +20,7 @@ const (
 	maxCorpusEntryBytes  int64 = 64 << 20
 	maxCorpusTotalBytes  int64 = 256 << 20
 	corpusTarSuffix            = ".tar.gz"
-	corpusLoadTempPrefix       = "dafnygate-corpus-load-"
+	corpusLoadTempPrefix       = "provright-corpus-load-"
 )
 
 // LoadCorpus loads and validates a plain corpus directory or a safe .tar.gz archive.

@@ -34,17 +34,17 @@ jobs:
           go install golang.org/x/tools/cmd/goimports@v0.53.0
           echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
       - name: Build FormalGateFacts plugin
-        run: dotnet build plugin/FormalGateFacts.csproj -c Release --nologo -v quiet -p:DafnyHome="$(dirname "$(readlink -f "$PWD/dafny/dafny")")" -o .build/formalgate-plugin
+        run: dotnet build plugin/FormalGateFacts.csproj -c Release --nologo -v quiet -p:DafnyHome="$(dirname "$(readlink -f "$PWD/dafny/dafny")")" -o .build/provright-plugin
       - name: Run unit tests
         run: go test ./...
       - name: Run govulncheck
         run: go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
       - name: Run live 119-case conformance
-        run: DAFNYGATE_DAFNY="$PWD/dafny/dafny" DAFNYGATE_PLUGIN="$PWD/.build/formalgate-plugin/FormalGateFacts.dll" DAFNYGATE_UPDATE=0 go test ./internal/gate -run '^TestCorpusLiveDafny$' -count=1
+        run: PROVRIGHT_DAFNY="$PWD/dafny/dafny" PROVRIGHT_PLUGIN="$PWD/.build/provright-plugin/FormalGateFacts.dll" PROVRIGHT_UPDATE=0 go test ./internal/gate -run '^TestCorpusLiveDafny$' -count=1
       - name: Run live CLI and runner tests
-        run: DAFNYGATE_DAFNY="$PWD/dafny/dafny" DAFNYGATE_PLUGIN="$PWD/.build/formalgate-plugin/FormalGateFacts.dll" DAFNYGATE_UPDATE=0 go test ./cmd/dafnygate ./cmd/dafnygate-corpus -count=1
+        run: PROVRIGHT_DAFNY="$PWD/dafny/dafny" PROVRIGHT_PLUGIN="$PWD/.build/provright-plugin/FormalGateFacts.dll" PROVRIGHT_UPDATE=0 go test ./cmd/provright ./cmd/provright-corpus -count=1
       - name: Build release bundle
-        run: go run ./cmd/releasebundle -version 0.1.0 -tag v0.1.0 -out dist -plugin-dll "$PWD/.build/formalgate-plugin/FormalGateFacts.dll" -source-date-epoch 1704067200
+        run: go run ./cmd/releasebundle -version 0.1.0 -tag v0.1.0 -out dist -plugin-dll "$PWD/.build/provright-plugin/FormalGateFacts.dll" -source-date-epoch 1704067200
       - name: Verify release checksums and archives
         run: |
           set -eu

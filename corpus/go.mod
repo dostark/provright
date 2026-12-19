@@ -1,3 +1,3 @@
-module github.com/dostark/dafnygate/corpusfixture
+module github.com/dostark/provright/corpusfixture
 
 go 1.27.5

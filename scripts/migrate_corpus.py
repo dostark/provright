@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 '''One-time migration helper for the 118 original cases.
 
-Run from the standalone dafnygate checkout with the source gate checkout passed
+Run from the standalone provright checkout with the source gate checkout passed
 explicitly. The script converts old `want` manifests into strict `CaseManifest`
 files, rebases base-model overlays onto the hardened base, separates recordings,
 and writes the 1:1 MIGRATION.md certificate. Live fact recording and lock
@@ -12,7 +12,7 @@ import argparse, subprocess, json, shutil
 
 parser = argparse.ArgumentParser()
 parser.add_argument('--source', required=True, help='original gate checkout git repository')
-parser.add_argument('--dest', required=True, help='dafnygate checkout root')
+parser.add_argument('--dest', required=True, help='provright checkout root')
 parser.add_argument('--reset', action='store_true', help='replace existing corpus and recordings trees')
 args = parser.parse_args()
 SRC = args.source
@@ -24,8 +24,8 @@ go_mod = DST / 'go.mod'
 if not go_mod.is_file():
     raise SystemExit(f'migrate_corpus: destination {DST} is missing a go.mod checkout marker')
 module_lines = [line.strip() for line in go_mod.read_text().splitlines()]
-if 'module github.com/dostark/dafnygate' not in module_lines:
-    raise SystemExit(f'migrate_corpus: destination {DST} go.mod must declare module github.com/dostark/dafnygate')
+if 'module github.com/dostark/provright' not in module_lines:
+    raise SystemExit(f'migrate_corpus: destination {DST} go.mod must declare module github.com/dostark/provright')
 if (CORPUS.exists() or REC.exists()) and not args.reset:
     raise SystemExit(f'migrate_corpus: destination {DST} already has corpus or recordings; pass --reset to replace them')
 
