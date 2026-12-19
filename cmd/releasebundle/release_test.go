@@ -21,11 +21,12 @@ func buildSignedV030Release(t *testing.T) (string, string) {
 	cfg := newReleaseConfig(t, outDir, corpusDir, pluginPath)
 	cfg.Version = "0.3.0"
 	cfg.Tag = "v0.3.0"
+	cfg.BuildMetadata.Reproducible = true
 	if err := buildRelease(cfg); err != nil {
 		t.Fatalf("buildRelease(0.3.0) error = %v", err)
 	}
 	privateKey := testReleaseKey(0x63)
-	signer := testReleaseSigner(releaseprototype.SignerKindKeyless)
+	signer := testReleaseSigner(releaseprototype.SignerKindOrganization)
 	if err := signReleaseDir(outDir, signer, privateKey); err != nil {
 		t.Fatalf("signReleaseDir(0.3.0) error = %v", err)
 	}
@@ -52,7 +53,7 @@ func TestReleaseWorkflowPermissionsAndEnvironment(t *testing.T) {
 	if !strings.Contains(workflow, "tags:") || !strings.Contains(workflow, `- "v*"`) {
 		t.Error("release workflow is not restricted to version tag pushes")
 	}
-	jobs := []string{"test", "build", "sign", "publish"}
+	jobs := []string{"test", "reproducibility", "build", "sign", "publish"}
 	blocks := map[string]string{}
 	for _, job := range jobs {
 		blocks[job] = workflowJobBlock(t, workflow, job)
@@ -60,12 +61,13 @@ func TestReleaseWorkflowPermissionsAndEnvironment(t *testing.T) {
 			t.Errorf("%s job uses write-all permissions", job)
 		}
 	}
-	if !strings.Contains(blocks["build"], "needs: test") ||
+	if !strings.Contains(blocks["reproducibility"], "needs: test") ||
+		!strings.Contains(blocks["build"], "needs: reproducibility") ||
 		!strings.Contains(blocks["sign"], "needs: build") ||
 		!strings.Contains(blocks["publish"], "needs: sign") {
-		t.Error("release workflow jobs do not form test -> build -> sign -> publish chain")
+		t.Error("release workflow jobs do not form test -> reproducibility -> build -> sign -> publish chain")
 	}
-	for _, job := range []string{"test", "build", "sign", "publish"} {
+	for _, job := range jobs {
 		block := blocks[job]
 		if !strings.Contains(block, "    permissions:\n      contents: read") &&
 			!strings.Contains(block, "    permissions:\n      contents: write") {
@@ -73,11 +75,15 @@ func TestReleaseWorkflowPermissionsAndEnvironment(t *testing.T) {
 		}
 	}
 	if !strings.Contains(blocks["test"], "    permissions:\n      contents: read\n") ||
+		!strings.Contains(blocks["reproducibility"], "    permissions:\n      contents: read\n") ||
 		!strings.Contains(blocks["build"], "    permissions:\n      contents: read\n") {
-		t.Error("test or build job does not have read-only contents permission")
+		t.Error("test, reproducibility, or build job does not have read-only contents permission")
 	}
-	if !strings.Contains(blocks["sign"], "    permissions:\n      contents: read\n      id-token: write\n") {
-		t.Error("sign job does not have minimal contents read and id-token write permissions")
+	if !strings.Contains(blocks["sign"], "    permissions:\n      contents: read\n") {
+		t.Error("sign job does not have minimal contents read permissions")
+	}
+	if strings.Contains(blocks["sign"], "id-token: write") {
+		t.Error("sign job requests OIDC id-token for organization key signing")
 	}
 	if strings.Contains(blocks["sign"], "contents: write") {
 		t.Error("sign job has contents write permission")
@@ -96,8 +102,8 @@ func TestReleaseWorkflowPermissionsAndEnvironment(t *testing.T) {
 		!strings.Contains(blocks["publish"], "github.ref_type == 'tag'") {
 		t.Error("sign or publish job is not restricted to tag refs")
 	}
-	if strings.Contains(blocks["test"], "secrets.") || strings.Contains(blocks["build"], "secrets.") ||
-		strings.Contains(blocks["publish"], "secrets.") {
+	if strings.Contains(blocks["test"], "secrets.") || strings.Contains(blocks["reproducibility"], "secrets.") ||
+		strings.Contains(blocks["build"], "secrets.") || strings.Contains(blocks["publish"], "secrets.") {
 		t.Error("secrets are referenced outside the sign job")
 	}
 	if !strings.Contains(blocks["sign"], "secrets.PROVRIGHT_RELEASE_SIGNING_KEY") {
@@ -111,6 +117,10 @@ func TestReleaseWorkflowPermissionsAndEnvironment(t *testing.T) {
 		!strings.Contains(blocks["sign"], "rm -f") {
 		t.Error("sign job does not sign with a protected temporary key and clean it up")
 	}
+	if !strings.Contains(blocks["sign"], "-signer-kind organization") &&
+		!strings.Contains(blocks["sign"], "PROVRIGHT_SIGNER_KIND: organization") {
+		t.Error("sign job does not use organization key semantics")
+	}
 	if strings.Contains(blocks["publish"], "-sign ") || strings.Contains(blocks["publish"], "signing-key-file") {
 		t.Error("publish job has signing capability")
 	}
@@ -120,13 +130,13 @@ func TestReleaseWorkflowPermissionsAndEnvironment(t *testing.T) {
 		t.Error("publish job does not verify the signed release offline before gh release create")
 	}
 	if !strings.Contains(blocks["publish"], "-receipt") || !strings.Contains(blocks["publish"], "--verify-tag") {
-		t.Error("publish job does not generate a receipt or verify the tag")
+		t.Error("publish job does not generate a local receipt or verify the tag")
 	}
-	if strings.Count(workflow, "uses: actions/checkout@v4") != strings.Count(workflow, "persist-credentials: false") {
+	if strings.Count(workflow, "actions/checkout@") != strings.Count(workflow, "persist-credentials: false") {
 		t.Error("release workflow checkout step keeps persisted credentials")
 	}
-	if !strings.Contains(blocks["build"], "GITHUB_REF_NAME#v") {
-		t.Error("build job does not derive the release version from the tag")
+	if !strings.Contains(blocks["reproducibility"], "GITHUB_REF_NAME#v") {
+		t.Error("reproducibility job does not derive the release version from the tag")
 	}
 	for _, hardcoded := range []string{"0.1.0", "0.3.0"} {
 		if strings.Contains(workflow, hardcoded) {
@@ -152,14 +162,16 @@ func TestReleaseNotesDocumentsOfflineVerification(t *testing.T) {
 		".NET runtime 8.0.21",
 		"Dafny 4.11.0",
 		"https://github.com/dostark/provright/.github/workflows/release.yml",
-		"workflow:release:repo:dostark/provright",
-		"https://token.actions.githubusercontent.com",
+		"https://github.com/dostark/provright/.github/workflows/release.yml#job:sign",
+		"organization:kms:release-key",
+		"organization-key",
 		"SPDX 2.3",
 		"SLSA v1",
 		"valid",
 		"invalid",
 		"unverifiable",
 		"release-receipt.json",
+		"-structural",
 	} {
 		if !strings.Contains(notes, want) {
 			t.Errorf("v0.3.0 release notes lack %q", want)
@@ -204,14 +216,23 @@ type consumerLock struct {
 }
 
 func TestConsumerWrapperStillWorks(t *testing.T) {
-	outDir, _ := buildAttestedRelease(t)
+	outDir := buildLegacyFixture(t, "0.1.0", "v0.1.0", "dafnygate", [2]string{"dafnygate", "dafnygate-corpus"})
 	checksumsData, err := os.ReadFile(filepath.Join(outDir, "checksums.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
+	if _, err := decodeLegacyChecksums(checksumsData); err != nil {
+		t.Fatalf("decodeLegacyChecksums(old v0.1.0) error = %v", err)
+	}
+	if _, err := decodeChecksums(checksumsData); err == nil {
+		t.Fatal("strict current decodeChecksums accepted the old 7-field checksums.json")
+	}
 	var raw map[string]json.RawMessage
 	if err := json.Unmarshal(checksumsData, &raw); err != nil {
 		t.Fatal(err)
+	}
+	if len(raw) != 7 {
+		t.Fatalf("legacy checksums.json fields = %d, want 7", len(raw))
 	}
 	lockRaw := map[string]json.RawMessage{
 		"version":           raw["version"],
@@ -253,10 +274,10 @@ func TestConsumerWrapperStillWorks(t *testing.T) {
 		if err := extractArchiveTo(archivePath, extractDir); err != nil {
 			t.Fatal(err)
 		}
-		if err := checkExtractedLayout(extractDir, []string{"provright", "provright-corpus"}, false); err != nil {
+		if err := checkExtractedLayout(extractDir, []string{"dafnygate", "dafnygate-corpus"}, false); err != nil {
 			t.Fatal(err)
 		}
-		for _, binary := range []string{"provright", "provright-corpus"} {
+		for _, binary := range []string{"dafnygate", "dafnygate-corpus"} {
 			digest, err := hashFile(filepath.Join(extractDir, binary))
 			if err != nil {
 				t.Fatal(err)
@@ -310,11 +331,16 @@ func TestConsumerWrapperStillWorks(t *testing.T) {
 		t.Fatal(err)
 	}
 	var stdout, stderr bytes.Buffer
-	if code := Run([]string{"-verify", outDir}, &stdout, &stderr); code != 0 {
+	if code := Run([]string{"-verify", outDir, "-structural"}, &stdout, &stderr); code != 0 {
 		t.Fatalf("legacy structural verify = exit %d stdout=%q stderr=%q", code, stdout.String(), stderr.String())
 	}
 	if !strings.Contains(stdout.String(), "release verification ok") {
 		t.Errorf("legacy structural verify stdout = %q", stdout.String())
+	}
+	stdout.Reset()
+	stderr.Reset()
+	if code := Run([]string{"-verify", outDir}, &stdout, &stderr); code != 1 {
+		t.Fatalf("plain -verify legacy release = exit %d stdout=%q stderr=%q, want fail-closed", code, stdout.String(), stderr.String())
 	}
 }
 

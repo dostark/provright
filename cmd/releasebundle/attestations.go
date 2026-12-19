@@ -1,24 +1,24 @@
 package main
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"net/url"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"time"
+
+	releaseprototype "github.com/dostark/provright/internal/releaseprototype"
 )
 
 const (
 	spdxVersion                 = "SPDX-2.3"
 	spdxDataLicense             = "CC0-1.0"
 	spdxDocumentID              = "SPDXRef-DOCUMENT"
-	releaseWorkflowIdentity     = "https://github.com/dostark/provright/.github/workflows/ci.yml"
+	releaseWorkflowIdentity     = "https://github.com/dostark/provright/.github/workflows/release.yml"
+	releaseSigningJobIdentity   = "https://github.com/dostark/provright/.github/workflows/release.yml#job:sign"
 	releaseBuildType            = "https://github.com/dostark/provright/release-bundle@v1"
 	inTotoStatementType         = "https://in-toto.io/Statement/v1"
 	slsaProvenancePredicateType = "https://slsa.dev/provenance/v1"
@@ -38,6 +38,7 @@ type releaseMetadata struct {
 	SourceRevision string
 	GoVersion      string
 	BuilderID      string
+	Reproducible   bool
 	Plugin         pluginBuildInputs
 }
 
@@ -50,8 +51,8 @@ func validateReleaseMetadata(metadata releaseMetadata) error {
 	if !isGitRevision(metadata.SourceRevision) {
 		return fmt.Errorf("release metadata source_revision %q is invalid", metadata.SourceRevision)
 	}
-	if metadata.GoVersion == "" {
-		return errors.New("release metadata requires a Go version")
+	if metadata.GoVersion != pinnedGoVersion {
+		return fmt.Errorf("release metadata go_version %q does not match pinned %s", metadata.GoVersion, pinnedGoVersion)
 	}
 	if metadata.BuilderID != releaseWorkflowIdentity {
 		return fmt.Errorf("unsupported release workflow identity %q", metadata.BuilderID)
@@ -79,7 +80,10 @@ func resolveReleaseMetadata(cfg releaseConfig, moduleRoot string) (releaseMetada
 		}
 		return metadata, nil
 	}
-	sourceRevision, err := resolveSourceRevision(moduleRoot, cfg.SourceRevision)
+	if cfg.SourceRevision != "" {
+		return releaseMetadata{}, errors.New("source revision override is not supported for release builds")
+	}
+	sourceRevision, err := resolveTaggedSourceRevision(moduleRoot, cfg.Tag)
 	if err != nil {
 		return releaseMetadata{}, err
 	}
@@ -196,8 +200,17 @@ type provenanceExternalParameters struct {
 }
 
 type provenanceInternalParameters struct {
-	ReleaseBundleSchemaVersion int  `json:"release_bundle_schema_version"`
-	ReproducibleEnvironment    bool `json:"reproducible_environment"`
+	ReleaseBundleSchemaVersion int                `json:"release_bundle_schema_version"`
+	ReproducibleEnvironment    *bool              `json:"reproducible_environment"`
+	Signing                    *provenanceSigning `json:"signing,omitempty"`
+}
+
+type provenanceSigning struct {
+	JobIdentity  string `json:"job_identity"`
+	Stack        string `json:"stack"`
+	SignerKind   string `json:"signer_kind"`
+	SignerID     string `json:"signer_id"`
+	SignerIssuer string `json:"signer_issuer,omitempty"`
 }
 
 type provenanceResource struct {
@@ -326,7 +339,7 @@ func buildSBOM(checksums Checksums, metadata releaseMetadata) ([]byte, error) {
 
 func sbomBuildComment(checksums Checksums, metadata releaseMetadata) string {
 	return fmt.Sprintf(
-		"source_revision=%s; source_date_epoch=%d; go_version=%s; go_build_flags=%s; dotnet_sdk_version=%s; dotnet_runtime_version=%s; dafny_version=%s; reproducible_environment=true",
+		"source_revision=%s; source_date_epoch=%d; go_version=%s; go_build_flags=%s; dotnet_sdk_version=%s; dotnet_runtime_version=%s; dafny_version=%s; reproducible_environment=%t",
 		checksums.SourceRevision,
 		checksums.SourceDateEpoch,
 		metadata.GoVersion,
@@ -334,6 +347,7 @@ func sbomBuildComment(checksums Checksums, metadata releaseMetadata) string {
 		metadata.Plugin.DotnetSDKVersion,
 		metadata.Plugin.DotnetRuntimeVersion,
 		metadata.Plugin.DafnyVersion,
+		metadata.Reproducible,
 	)
 }
 
@@ -474,6 +488,25 @@ func verifySBOMRelease(doc sbomDocument, checksums Checksums, statement provenan
 		!strings.Contains(doc.Comment, fmt.Sprintf("source_date_epoch=%d", checksums.SourceDateEpoch)) {
 		return errors.New("SBOM comment does not bind source_revision and source_date_epoch")
 	}
+	if goVersion, ok := sbomCommentValue(doc.Comment, "go_version"); !ok || goVersion != ext.GoVersion {
+		return fmt.Errorf("SBOM comment go_version %q does not match provenance %q", goVersion, ext.GoVersion)
+	}
+	if buildFlags, ok := sbomCommentValue(doc.Comment, "go_build_flags"); !ok ||
+		buildFlags != strings.Join(ext.GoBuildFlags, " ") {
+		return fmt.Errorf("SBOM comment go_build_flags %q does not match provenance %q",
+			buildFlags, strings.Join(ext.GoBuildFlags, " "))
+	}
+	provenanceReproducible, err := provenanceReproducibleEnvironment(statement)
+	if err != nil {
+		return err
+	}
+	sbomReproducible, ok := sbomCommentValue(doc.Comment, "reproducible_environment")
+	if !ok {
+		return errors.New("SBOM comment does not record reproducible_environment")
+	}
+	if want := fmt.Sprintf("%t", provenanceReproducible); sbomReproducible != want {
+		return fmt.Errorf("SBOM comment reproducible_environment=%s does not match provenance %s", sbomReproducible, want)
+	}
 
 	for _, host := range sortedTargetHosts() {
 		asset := checksums.Assets[host]
@@ -520,6 +553,17 @@ func verifySBOMRelease(doc sbomDocument, checksums Checksums, statement provenan
 		return errors.New("SBOM plugin package does not depend on .NET Runtime")
 	}
 	return nil
+}
+
+func sbomCommentValue(comment, key string) (string, bool) {
+	prefix := key + "="
+	for _, segment := range strings.Split(comment, ";") {
+		segment = strings.TrimSpace(segment)
+		if strings.HasPrefix(segment, prefix) {
+			return strings.TrimPrefix(segment, prefix), true
+		}
+	}
+	return "", false
 }
 
 func hasSBOMRelationship(relationships []sbomRelationship, from, relationType, to string) bool {
@@ -584,7 +628,7 @@ func buildProvenance(checksums Checksums, metadata releaseMetadata, sbomName, sb
 				},
 				InternalParameters: provenanceInternalParameters{
 					ReleaseBundleSchemaVersion: releaseBundleSchemaVersion,
-					ReproducibleEnvironment:    true,
+					ReproducibleEnvironment:    boolPtr(metadata.Reproducible),
 				},
 				ResolvedDependencies: []provenanceResource{
 					{
@@ -677,8 +721,13 @@ func validateProvenanceDocument(statement provenanceStatement) error {
 	if internal.ReleaseBundleSchemaVersion != releaseBundleSchemaVersion {
 		return fmt.Errorf("unsupported provenance release bundle schema version %d", internal.ReleaseBundleSchemaVersion)
 	}
-	if !internal.ReproducibleEnvironment {
-		return errors.New("provenance does not record a reproducible_environment")
+	if internal.ReproducibleEnvironment == nil {
+		return errors.New("provenance does not record reproducible_environment")
+	}
+	if internal.Signing != nil {
+		if err := validateProvenanceSigningShape(*internal.Signing); err != nil {
+			return err
+		}
 	}
 	if statement.Predicate.RunDetails.Builder.ID == "" ||
 		statement.Predicate.RunDetails.Metadata.InvocationID == "" {
@@ -706,6 +755,12 @@ func verifyProvenance(statement provenanceStatement, checksums Checksums) error 
 		return fmt.Errorf("provenance workflow identity %q is not trusted, want %q", builderID, releaseWorkflowIdentity)
 	}
 	ext := build.ExternalParameters
+	if ext.GoVersion != pinnedGoVersion {
+		return fmt.Errorf("provenance go_version %q does not match pinned %s", ext.GoVersion, pinnedGoVersion)
+	}
+	if want := releaseBuildFlags(checksums.Version); !slices.Equal(ext.GoBuildFlags, want) {
+		return fmt.Errorf("provenance go_build_flags %v do not match expected %v", ext.GoBuildFlags, want)
+	}
 	if ext.Version != checksums.Version {
 		return fmt.Errorf("provenance version %q does not match manifest version %q", ext.Version, checksums.Version)
 	}
@@ -787,33 +842,78 @@ func verifyProvenance(statement provenanceStatement, checksums Checksums) error 
 	return nil
 }
 
-func decodeStrictJSON(data []byte, target any, what string) error {
-	decoder := json.NewDecoder(bytes.NewReader(data))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(target); err != nil {
-		return fmt.Errorf("decode %s: %w", what, err)
+func boolPtr(value bool) *bool {
+	return &value
+}
+
+func provenanceReproducibleEnvironment(statement provenanceStatement) (bool, error) {
+	internal := statement.Predicate.BuildDefinition.InternalParameters
+	if internal.ReproducibleEnvironment == nil {
+		return false, errors.New("provenance does not record reproducible_environment")
 	}
-	var trailing any
-	if err := decoder.Decode(&trailing); !errors.Is(err, io.EOF) {
-		return fmt.Errorf("decode %s: trailing data", what)
+	return *internal.ReproducibleEnvironment, nil
+}
+
+func validateProvenanceSigningShape(signing provenanceSigning) error {
+	if signing.JobIdentity == "" || signing.Stack == "" || signing.SignerKind == "" || signing.SignerID == "" {
+		return errors.New("provenance signing metadata is incomplete")
+	}
+	if signing.Stack != signingStackOrganizationKey {
+		return fmt.Errorf("provenance signing stack %q is not supported", signing.Stack)
+	}
+	expectedStack, err := signingStackForKind(signing.SignerKind)
+	if err != nil {
+		return err
+	}
+	if signing.Stack != expectedStack {
+		return fmt.Errorf("provenance signing stack %q is not supported for signer kind %q (want %q)",
+			signing.Stack, signing.SignerKind, expectedStack)
+	}
+	if signing.SignerKind == string(releaseprototype.SignerKindOrganization) && signing.SignerIssuer != "" {
+		return errors.New("provenance organization signer must not name an issuer")
 	}
 	return nil
 }
 
-func readReleaseFile(dir, name string) ([]byte, error) {
-	path := filepath.Join(dir, name)
-	info, err := os.Lstat(path)
+func validateProvenanceSigning(statement provenanceStatement, signer releaseprototype.Signer, required bool) error {
+	signing := statement.Predicate.BuildDefinition.InternalParameters.Signing
+	if signing == nil {
+		if required {
+			return errors.New("signed release provenance is missing signing job identity and signing stack")
+		}
+		return nil
+	}
+	if err := validateProvenanceSigningShape(*signing); err != nil {
+		return err
+	}
+	if signing.JobIdentity != releaseSigningJobIdentity {
+		return fmt.Errorf("provenance signing job identity %q is not trusted, want %q", signing.JobIdentity, releaseSigningJobIdentity)
+	}
+	expectedStack, err := signingStackForKind(string(signer.Kind))
 	if err != nil {
-		return nil, fmt.Errorf("stat %s: %w", name, err)
+		return err
 	}
-	if !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 {
-		return nil, fmt.Errorf("release file %s must be a regular non-symlink file", name)
+	if signing.Stack != expectedStack {
+		return fmt.Errorf("provenance signing stack %q does not match release signer kind %q (want %q)",
+			signing.Stack, signer.Kind, expectedStack)
 	}
-	data, err := os.ReadFile(path)
+	if signing.SignerKind != string(signer.Kind) || signing.SignerID != signer.ID ||
+		signing.SignerIssuer != signer.Issuer {
+		return fmt.Errorf("provenance signing signer %s/%s does not match release manifest signer %s/%s",
+			signing.SignerKind, signing.SignerID, signer.Kind, signer.ID)
+	}
+	return nil
+}
+
+func requireReproducibleProvenance(statement provenanceStatement) error {
+	reproducible, err := provenanceReproducibleEnvironment(statement)
 	if err != nil {
-		return nil, fmt.Errorf("read %s: %w", name, err)
+		return err
 	}
-	return data, nil
+	if !reproducible {
+		return errors.New("signed release provenance requires reproducible_environment=true")
+	}
+	return nil
 }
 
 func verifyReleaseAttestations(dir string, checksums Checksums) error {

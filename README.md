@@ -119,7 +119,7 @@ selected, while folder, resolution, version, and module-role prerequisites still
 
 ```bash
 go mod tidy -diff
-go test ./...
+go test ./... -count=1
 ```
 
 Build the fact extractor plugin against the pinned .NET SDK `8.0.415` (.NET runtime `8.0.21`)
@@ -267,9 +267,12 @@ go run ./cmd/releasebundle \
 ```
 
 The release builder records the exact Go version, git source revision, `.NET` SDK/runtime
-versions, and pinned Dafny assembly digests. `-source-revision` overrides the git revision;
-`-dafny-home` defaults to `PROVRIGHT_DAFNY_HOME`, the parent of `PROVRIGHT_DAFNY`, or a `dafny`
-binary on `PATH`.
+versions, and pinned Dafny assembly digests. `-dafny-home` defaults to `PROVRIGHT_DAFNY_HOME`,
+the parent of `PROVRIGHT_DAFNY`, or a `dafny` binary on `PATH`. Release builds require a clean
+git worktree and a `-tag` that resolves to the checked-out `HEAD` commit (create a local test tag
+at `HEAD` when exercising a build outside a tagged release checkout); the builder rejects a
+source revision override. A normal build records `reproducible_environment=false` in the SBOM and
+provenance because it does not compare two clean rebuilds.
 
 `-source-date-epoch` defaults to `SOURCE_DATE_EPOCH` when set or `0` otherwise; CI and release
 manifests pass the fixed epoch `1704067200`. Binaries are built with `CGO_ENABLED=0`,
@@ -293,13 +296,18 @@ go run ./cmd/releasebundle \
   -report .build/reproducibility-report.json
 ```
 
-`-reproducible` requires Go `1.27.5` via `go.mod`, `.NET` SDK `8.0.415`, `.NET` runtime `8.0.21`,
-and the pinned Dafny `4.11.0` assemblies `DafnyCore.dll`, `Boogie.Core.dll`, and
-`Boogie.BaseTypes.dll` by SHA-256. It cannot be combined with `-plugin-dll`. The report records
-`version`, `tag`, `source_revision`, `source_date_epoch`, `go_version`, `go_build_flags`,
-`target_hosts`, `.NET` SDK/runtime versions, Dafny assembly digests, the plugin DLL digest, every
-release output digest, and every extracted binary digest. A changed build input or differing
-digest fails with exit code `1` and leaves `-out` without partial outputs.
+`-reproducible` requires the pinned Go `1.27.5` toolchain, `.NET` SDK `8.0.415`, `.NET` runtime
+`8.0.21`, and the pinned Dafny `4.11.0` assemblies `DafnyCore.dll`, `Boogie.Core.dll`, and
+`Boogie.BaseTypes.dll` by SHA-256. It requires a clean git worktree whose checked-out `HEAD`
+matches the commit of `-tag`. Each clean pass copies the Go source, corpus, and plugin source into
+its own temporary tree and uses isolated `GOCACHE`, `GOPATH`, and `GOMODCACHE` directories with
+`GOFLAGS`, `GOEXPERIMENT`, `GOWORK`, `GOTOOLCHAIN`, and `GOENV` sanitized. It cannot be combined
+with `-plugin-dll`. Outputs produced by the verified two-clean-build gate record
+`reproducible_environment=true` in the SBOM and provenance. The report records `version`, `tag`,
+`source_revision`, `source_date_epoch`, `go_version`, `go_build_flags`, `target_hosts`, `.NET`
+SDK/runtime versions, Dafny assembly digests, the plugin DLL digest, every release output digest,
+and every extracted binary digest. A changed build input or differing digest fails with exit code
+`1` and leaves `-out` without partial outputs.
 
 Release assets and root layouts:
 
@@ -314,9 +322,12 @@ Release assets and root layouts:
   host binary, the plugin DLL, Go and .NET toolchains, Dafny version, and pinned Dafny assembly
   digests.
 - `provright-<version>-provenance.json`: in-toto Statement v1 with a SLSA v1 provenance predicate
-  binding the source revision, pinned builder identity, build parameters and toolchains, and
-  subject digests for every archive and the SBOM. SBOM and provenance stay outside component
-  archives.
+  binding the source revision, pinned builder identity
+  `https://github.com/dostark/provright/.github/workflows/release.yml`, build parameters and
+  toolchains, `reproducible_environment`, signing job identity
+  `https://github.com/dostark/provright/.github/workflows/release.yml#job:sign`, signing stack,
+  signer, and subject digests for every archive and the SBOM. SBOM and provenance stay outside
+  component archives.
 - `provright-<version>-release-manifest.json`: canonical manifest written by `-sign`; binds
   `version`, `tag`, `tag_commit`, `dafny_version`, `source_date_epoch`, `checksums_sha256`,
   `sha256sums_sha256`, sorted artifact digests for every archive, SBOM, and provenance, required
@@ -331,29 +342,31 @@ Release assets and root layouts:
   final tarball bytes; binary, DLL, SBOM, and provenance hashes cover file bytes.
 
 Verify a release directory by checking `SHA256SUMS`, validating SBOM and SLSA v1 provenance
-digests, schema, builder identity, pinned build inputs, and subject digests against
-`checksums.json`, extracting every archive into a fresh temporary directory, recomparing archive
-and extracted binary/DLL hashes, validating the extracted corpus, and removing the temporary
-directory:
+digests, schema, builder identity, pinned build inputs, reproducibility claims, and subject
+digests against `checksums.json`, extracting every archive into a fresh temporary directory,
+recomparing archive and extracted binary/DLL hashes, validating the extracted corpus, and
+removing the temporary directory. Plain `-verify` requires the current signed release schema and
+fails closed with `invalid` or `unverifiable` when the manifest, signature, or trust root is
+missing. Use `-verify <dir> -trust-root <file>` for signed offline verification.
 
-```bash
-go run ./cmd/releasebundle -verify dist
-```
-
-Sign a verified release directory after reproducibility and attestation checks pass. The signing
-key file contains a base64-encoded 32-byte Ed25519 seed, must be a regular non-symlink file, and
-must never be committed or copied into a release directory:
+Sign a verified reproducible release directory after attestation checks pass. The signing key
+file contains a base64-encoded 32-byte Ed25519 seed, must be a regular non-symlink file outside
+the release directory, and must never be committed or copied into a release directory. Current
+release signing uses the organization key path; keyless OIDC/Sigstore signing is not implemented
+by this offline tool and a static seed file is never labeled keyless:
 
 ```bash
 go run ./cmd/releasebundle -sign dist \
   -signing-key-file /path/to/signing-key \
-  -signer-kind keyless \
-  -signer-id "workflow:release:repo:dostark/provright" \
-  -signer-issuer "https://token.actions.githubusercontent.com"
+  -signer-kind organization \
+  -signer-id "organization:kms:release-key"
 ```
 
-Use `-signer-kind organization -signer-id <id>` without `-signer-issuer` for the organization
-key fallback. `-sign` verifies the release directory before writing the manifest and signature.
+`-sign` verifies the unsigned current release file set and requires
+`reproducible_environment=true` before writing the manifest and signature. It records the signing
+job identity, signing stack `organization-key`, and signer in provenance, updates provenance and
+`checksums.json` digests, and adds the manifest and signature without changing archive or SBOM
+digests.
 
 Verify a signed release offline with an explicit hybrid trust-root file or directory:
 
@@ -367,48 +380,85 @@ The trust-root file is versioned JSON with explicit arrays for accepted `keyless
 (`id`, `issuer`, base64 `public_key`), accepted `organization_keys` (`id`, base64 `public_key`),
 `required_attestations`, and `revoked_keys`. It also carries `schema_version`,
 `minimum_release_schema_version`, and may contain both keyless identities and organization keys.
-A trust-root directory contains one or more regular `.json` trust-root files whose accepted keys,
-required attestations, and revocations are merged. Missing, empty, malformed, or unrecognized
-trust-root fields fail closed, as do an untrusted identity or issuer, a revoked key, a tampered
-artifact, or a manifest/signature mismatch. Offline verification does not use the network.
+The `keyless` array remains part of the hybrid trust-root schema for planned keyless support; the
+current offline verifier supports only the `organization-key` signing stack and rejects keyless
+signing stacks until real OIDC/Sigstore verification is implemented. It does not validate OIDC
+tokens, Fulcio certificates, or Sigstore bundles. Identity IDs must be unique across keyless
+identities and organization keys; duplicate IDs and duplicate keyless `(id, issuer)` entries fail
+closed in a single file and after directory merge.
 
-The offline verifier checks the release directory path, strict manifest and `SHA256SUMS` parsing,
-complete artifact coverage with no missing or extra assets, archive digests, signatures, SBOM and
-provenance binding, extracted binary/plugin/corpus digests, corpus validation, and symlink
-rejection. It prints a deterministic JSON report with `schema_version`, `status` (`valid`,
-`invalid`, or `unverifiable`), release metadata, signer identity when valid, and `reasons`.
-Exit code `0` means `valid`; `1` means `invalid` or `unverifiable`; `2` means usage error.
-Verification does not require the original build environment. Without `-trust-root`, `-verify`
-runs structural verification for unsigned legacy releases, but fails closed with an
-`unverifiable` report when manifest and signature files are present.
+`revoked_keys` entries may be signer IDs or lowercase SHA-256 public-key fingerprints. Revocation
+matches the signer ID or the matched key fingerprint for either signer kind and fails closed. To
+rotate a key, add a new identity or organization key with a new ID, revoke the old ID or old key
+fingerprint, and keep the old revocation entry while verifying new releases. A trust-root directory
+contains one or more regular `.json` trust-root files whose accepted keys, required attestations,
+and revocations are merged while duplicate identity IDs remain rejected. Missing, empty, malformed,
+or unrecognized trust-root fields fail closed, as do an untrusted identity or issuer, a revoked
+key, a tampered artifact, or a manifest/signature mismatch. Offline verification does not use the
+network.
 
-`-receipt <path>` writes a deterministic JSON verification receipt on a valid run with
+The offline verifier checks the release directory path for symlinked components and entries,
+strict JSON parsing with duplicate-key rejection and bounded metadata reads, complete artifact
+coverage with no missing or extra assets, archive and extracted binary/plugin/corpus digests,
+signature identity and revocation, SBOM and provenance schema, subject and signing-job/stack
+binding, `reproducible_environment=true` for signed releases, and corpus validation. It prints a
+deterministic JSON report with `schema_version`, `status` (`valid`, `invalid`, or `unverifiable`),
+release metadata, signer identity when valid, and `reasons`. Exit code `0` means `valid`; `1`
+means `invalid` or `unverifiable`; `2` means usage error. Verification does not require the
+original build environment.
+
+Plain `-verify` never falls back to an unsigned structural check for current releases. To verify
+an unsigned build-stage bundle or an old release with the 7-field v0.1.0/v0.2.0 `checksums.json`
+schema, request the explicit structural compatibility mode:
+
+```bash
+go run ./cmd/releasebundle -verify dist -structural
+```
+
+`-structural` accepts only the unsigned current build-stage file set or the legacy 7-field release
+layout, rejects extra, symlinked, or non-regular entries, and does not authenticate the release
+with a signature, trust root, SBOM, or provenance. Legacy releases remain readable through this
+path; plain `-verify` and signed offline verification fail closed on them.
+
+Path handling is fail-closed for release, trust-root, signing-key, receipt, output, extraction,
+and reproducibility paths. Relative paths resolve against the current working directory,
+absolute paths resolve from the filesystem root, and every path component is checked for symlinks
+after cleaning trailing slashes, so `link/` cannot bypass the check. Temporary extraction and
+reproducibility directories must also resolve without symlinked ancestors.
+
+`-receipt <path>` writes a deterministic local JSON verification receipt on a valid run with
 `schema_version`, `verified`, `version`, `tag`, `tag_commit`, `dafny_version`,
 `source_date_epoch`, `source_revision`, `release_url`, `checksums_asset`, `checksums_sha256`,
 `sha256sums_asset`, `sha256sums_sha256`, `sbom`, `provenance`, `manifest`, `signature`, `signer`,
-`trust_root_sha256`, and `artifacts`.
+`trust_root_sha256`, and `artifacts`. The receipt is a verification output, not a published
+release asset; an unrelated extra `release-receipt.json` inside the release directory fails as
+`extra asset`.
 
-CI runs on every push and pull request with pinned Go `1.27.5`, .NET `8.0.415` (runtime
-`8.0.21`), Dafny `4.11.0` (verified archive SHA-256
-`a46a9ff7cdd720f7955854c78e95df13f4cfe6b80691b05f8654fe19e8267179`), `goimports@v0.53.0`,
-and `govulncheck@v1.10.0`. It runs offline unit tests, vulnerability scanning, live 119-case
-conformance, and live reference-gate CLI and black-box runner tests with `PROVRIGHT_DAFNY`,
-`PROVRIGHT_PLUGIN`, and `PROVRIGHT_UPDATE=0`, then builds the release bundle with epoch
-`1704067200`, rebuilds it reproducibly from source, verifies the outputs match, and verifies
-both directories with `releasebundle -verify` (including SBOM and provenance binding) and
-`sha256sum -c SHA256SUMS`. The separate release workflow keeps test, reproducible build,
-signing, and publishing jobs distinct: signing runs only on version tags in the protected
-`release-signing` environment with the signing secret; publishing needs the signed artifact,
-runs offline verification with the configured public trust root in the protected
-`release-publish` environment, and only then creates the GitHub release. Pull-request jobs
-never receive signing credentials. Pinned dependencies and rejected tooling alternatives are
-listed in [Dependencies](docs/dependencies.md).
+CI runs on every push and pull request on fixed `ubuntu-24.04` runners with actions pinned to
+full commit SHAs, pinned Go `1.27.5`, .NET `8.0.415` (runtime `8.0.21`), Dafny `4.11.0`
+(verified archive SHA-256 `a46a9ff7cdd720f7955854c78e95df13f4cfe6b80691b05f8654fe19e8267179`),
+and `govulncheck@v1.10.0`. It runs offline unit tests with `-count=1`, race tests with
+`-count=1`, vulnerability scanning, live 119-case conformance, and live reference-gate CLI and
+black-box runner tests with `PROVRIGHT_DAFNY`, `PROVRIGHT_PLUGIN`, and `PROVRIGHT_UPDATE=0`, then
+builds the release bundle with epoch `1704067200`, rebuilds it reproducibly from source, verifies
+the outputs match, and verifies both unsigned directories with
+`releasebundle -verify <dir> -structural` and `sha256sum -c SHA256SUMS`. The separate release
+workflow keeps test, reproducibility, release artifact build, signing, and publishing jobs
+distinct: signing runs only on version tags in the protected `release-signing` environment with
+the organization signing secret; publishing needs the signed artifact, runs offline verification
+with the configured public trust root in the protected `release-publish` environment, and only
+then creates the GitHub release from `dist/*`. Pull-request jobs never receive signing
+credentials. Fixed runner labels still use GitHub-hosted images that GitHub updates within the
+label; commit-pinned actions and pinned toolchains constrain the workflow inputs, while the
+runner image remains a hosted-runner residual risk. Pinned dependencies and rejected tooling
+alternatives are listed in [Dependencies](docs/dependencies.md).
 
 Publication uses a CI-green release commit tagged for a new version. Upload the CLI archives,
 plugin archive, corpus archive, SBOM, provenance, `provright-<version>-release-manifest.json`,
 `provright-<version>-signature.json`, `SHA256SUMS`, and `checksums.json`, then re-download the
-published assets and rerun signed offline verification and `sha256sum -c SHA256SUMS`. Keep old
-release assets and receipts unchanged and readable.
+published assets and rerun signed offline verification and `sha256sum -c SHA256SUMS`. Do not
+attach the local verification receipt to the release asset directory. Keep old release assets
+and receipts unchanged and readable.
 
 ## Corpus
 

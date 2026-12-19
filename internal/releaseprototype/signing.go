@@ -2,6 +2,8 @@ package releaseprototype
 
 import (
 	"crypto/ed25519"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -71,6 +73,20 @@ func jsonMarshal(v any) ([]byte, error) {
 	return data, nil
 }
 
-func revoked(root *TrustRoot, signerID string) bool {
-	return slices.Contains(root.RevokedKeys, signerID)
+// PublicKeyFingerprint returns the lowercase SHA-256 hex fingerprint of an
+// Ed25519 public key. Trust roots may revoke either a signer ID or a key
+// fingerprint.
+func PublicKeyFingerprint(publicKey ed25519.PublicKey) string {
+	sum := sha256.Sum256(publicKey)
+	return hex.EncodeToString(sum[:])
+}
+
+func revoked(root *TrustRoot, signerID string, publicKey ed25519.PublicKey) bool {
+	if slices.Contains(root.RevokedKeys, signerID) {
+		return true
+	}
+	if len(publicKey) == ed25519.PublicKeySize {
+		return slices.Contains(root.RevokedKeys, PublicKeyFingerprint(publicKey))
+	}
+	return false
 }

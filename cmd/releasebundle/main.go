@@ -23,6 +23,7 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -57,7 +58,9 @@ type releaseConfig struct {
 	CorpusDir       string
 	ModuleRoot      string
 	VerifyDir       string
+	Structural      bool
 	Reproducible    bool
+	IsolatedGoCache bool
 	PluginSource    string
 	DafnyHome       string
 	ReportPath      string
@@ -136,51 +139,38 @@ func Run(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 	if cfg.VerifyDir != "" {
-		if cfg.TrustRootPath != "" {
-			report := verifyOfflineRelease(cfg.VerifyDir, cfg.TrustRootPath)
-			if report.Status == offlineStatusValid && cfg.ReceiptPath != "" {
-				receipt, err := verifySignedRelease(cfg.VerifyDir, cfg.TrustRootPath)
-				if err != nil {
-					_, _ = fmt.Fprintln(stderr, commandName+":", err)
-					return 1
-				}
-				if err := writeReceiptFile(cfg.ReceiptPath, receipt); err != nil {
-					_, _ = fmt.Fprintln(stderr, commandName+":", err)
-					return 1
-				}
-			}
-			data, err := renderOfflineVerificationReport(report)
-			if err != nil {
+		if cfg.Structural {
+			if err := verifyStructuralRelease(cfg.VerifyDir); err != nil {
 				_, _ = fmt.Fprintln(stderr, commandName+":", err)
 				return 1
 			}
-			if _, err := stdout.Write(data); err != nil {
-				_, _ = fmt.Fprintln(stderr, commandName+":", err)
-				return 1
-			}
-			if report.Status != offlineStatusValid {
-				return 1
-			}
+			_, _ = fmt.Fprintf(stdout, "release verification ok: %s\n", cfg.VerifyDir)
 			return 0
 		}
-		if signedReleaseFilesPresent(cfg.VerifyDir) {
-			report := verifyOfflineRelease(cfg.VerifyDir, "")
-			data, err := renderOfflineVerificationReport(report)
+		report := verifyOfflineRelease(cfg.VerifyDir, cfg.TrustRootPath)
+		if report.Status == offlineStatusValid && cfg.ReceiptPath != "" {
+			receipt, err := verifySignedRelease(cfg.VerifyDir, cfg.TrustRootPath)
 			if err != nil {
 				_, _ = fmt.Fprintln(stderr, commandName+":", err)
 				return 1
 			}
-			if _, err := stdout.Write(data); err != nil {
+			if err := writeReceiptFile(cfg.ReceiptPath, receipt); err != nil {
 				_, _ = fmt.Fprintln(stderr, commandName+":", err)
 				return 1
 			}
-			return 1
 		}
-		if err := verifyRelease(cfg.VerifyDir); err != nil {
+		data, err := renderOfflineVerificationReport(report)
+		if err != nil {
 			_, _ = fmt.Fprintln(stderr, commandName+":", err)
 			return 1
 		}
-		_, _ = fmt.Fprintf(stdout, "release verification ok: %s\n", cfg.VerifyDir)
+		if _, err := stdout.Write(data); err != nil {
+			_, _ = fmt.Fprintln(stderr, commandName+":", err)
+			return 1
+		}
+		if report.Status != offlineStatusValid {
+			return 1
+		}
 		return 0
 	}
 	if cfg.SignDir != "" {
@@ -219,16 +209,16 @@ func parseArgs(args []string) (releaseConfig, error) {
 	}
 	flags.Int64Var(&cfg.SourceDateEpoch, "source-date-epoch", defaultEpoch, "deterministic timestamp for archive entries")
 	flags.StringVar(&cfg.VerifyDir, "verify", "", "verify a release output directory")
+	flags.BoolVar(&cfg.Structural, "structural", false, "verify an unsigned build-stage or legacy release structure without signatures")
 	flags.BoolVar(&cfg.Reproducible, "reproducible", false, "clean rebuild twice from source and require identical outputs")
 	flags.StringVar(&cfg.PluginSource, "plugin-source", "", "plugin source directory for reproducible builds")
 	flags.StringVar(&cfg.DafnyHome, "dafny-home", "", "Dafny 4.11.0 home used to build the plugin in reproducible mode")
 	flags.StringVar(&cfg.ReportPath, "report", "", "path for the deterministic reproducibility report")
-	flags.StringVar(&cfg.SourceRevision, "source-revision", "", "source revision recorded in the reproducibility report")
 	flags.StringVar(&cfg.SignDir, "sign", "", "sign a release directory with a manifest and signature bundle")
 	flags.StringVar(&cfg.SigningKeyFile, "signing-key-file", "", "base64 Ed25519 seed file used to sign a release")
-	flags.StringVar(&cfg.SignerKind, "signer-kind", "", "release signer kind: keyless or organization")
+	flags.StringVar(&cfg.SignerKind, "signer-kind", "", "release signer kind (organization)")
 	flags.StringVar(&cfg.SignerID, "signer-id", "", "release signer identity")
-	flags.StringVar(&cfg.SignerIssuer, "signer-issuer", "", "keyless release signer issuer")
+	flags.StringVar(&cfg.SignerIssuer, "signer-issuer", "", "release signer issuer (reserved for keyless support)")
 	flags.StringVar(&cfg.TrustRootPath, "trust-root", "", "explicit hybrid trust-root JSON file for signed release verification")
 	flags.StringVar(&cfg.ReceiptPath, "receipt", "", "write a deterministic release verification receipt JSON file")
 	if err := flags.Parse(args); err != nil {
@@ -241,10 +231,16 @@ func parseArgs(args []string) (releaseConfig, error) {
 		if cfg.SignDir != "" {
 			return releaseConfig{}, errors.New("-verify and -sign cannot be combined")
 		}
+		if cfg.Structural && (cfg.TrustRootPath != "" || cfg.ReceiptPath != "") {
+			return releaseConfig{}, errors.New("-structural cannot be combined with -trust-root or -receipt")
+		}
 		if cfg.ReceiptPath != "" && cfg.TrustRootPath == "" {
 			return releaseConfig{}, errors.New("-receipt requires -trust-root with -verify")
 		}
 		return cfg, nil
+	}
+	if cfg.Structural {
+		return releaseConfig{}, errors.New("-structural requires -verify")
 	}
 	if cfg.SignDir != "" {
 		if cfg.TrustRootPath != "" || cfg.ReceiptPath != "" {
@@ -253,11 +249,11 @@ func parseArgs(args []string) (releaseConfig, error) {
 		if cfg.SigningKeyFile == "" || cfg.SignerKind == "" || cfg.SignerID == "" {
 			return releaseConfig{}, errors.New("-sign requires -signing-key-file, -signer-kind, and -signer-id")
 		}
-		if !validReleaseSignerKind(cfg.SignerKind) {
-			return releaseConfig{}, errors.New("-signer-kind must be keyless or organization")
+		if cfg.SignerKind != signerKindOrganization {
+			return releaseConfig{}, errors.New("-signer-kind organization is required; keyless OIDC/Sigstore signing is not implemented")
 		}
-		if cfg.SignerKind == signerKindKeyless && cfg.SignerIssuer == "" {
-			return releaseConfig{}, errors.New("-signer-issuer is required for a keyless signer")
+		if cfg.SignerIssuer != "" {
+			return releaseConfig{}, errors.New("-signer-issuer is not used with organization key signing")
 		}
 		return cfg, nil
 	}
@@ -313,11 +309,17 @@ func buildRelease(cfg releaseConfig) error {
 	if cfg.Version == "" || cfg.Tag == "" || cfg.OutDir == "" || cfg.PluginDLL == "" {
 		return errors.New("invalid release configuration: missing required field")
 	}
+	if err := validateReleaseVersion(cfg.Version); err != nil {
+		return err
+	}
+	if err := validateReleaseTag(cfg.Tag, cfg.Version); err != nil {
+		return err
+	}
 	if cfg.SourceDateEpoch < 0 {
 		return errors.New("invalid release configuration: negative source date epoch")
 	}
-	if err := os.MkdirAll(cfg.OutDir, dirMode); err != nil {
-		return fmt.Errorf("create output directory: %w", err)
+	if err := rejectSymlinkComponents(cfg.OutDir, "release output directory"); err != nil {
+		return err
 	}
 	moduleRoot := cfg.ModuleRoot
 	if moduleRoot == "" {
@@ -357,12 +359,25 @@ func buildRelease(cfg releaseConfig) error {
 		return err
 	}
 
+	if err := os.MkdirAll(cfg.OutDir, dirMode); err != nil {
+		return fmt.Errorf("create output directory: %w", err)
+	}
 	parent := filepath.Dir(filepath.Clean(cfg.OutDir))
 	staging, err := os.MkdirTemp(parent, stagingPrefix)
 	if err != nil {
 		return fmt.Errorf("create staging directory: %w", err)
 	}
+	if err := rejectSymlinkComponents(staging, "release staging directory"); err != nil {
+		return err
+	}
 	defer func() { _ = os.RemoveAll(staging) }()
+	goCacheRoot := ""
+	if cfg.IsolatedGoCache {
+		goCacheRoot = filepath.Join(staging, "go-env")
+		if err := os.MkdirAll(goCacheRoot, dirMode); err != nil {
+			return fmt.Errorf("create build cache directory: %w", err)
+		}
+	}
 
 	checksums := Checksums{
 		Version:         cfg.Version,
@@ -383,7 +398,7 @@ func buildRelease(cfg releaseConfig) error {
 		binaries := map[string][]byte{}
 		for _, command := range []string{"provright", "provright-corpus"} {
 			outPath := filepath.Join(binDir, command)
-			if err := buildBinary(moduleRoot, target, command, outPath, cfg.Version); err != nil {
+			if err := buildBinary(moduleRoot, target, command, outPath, cfg.Version, goCacheRoot); err != nil {
 				return err
 			}
 			data, err := os.ReadFile(outPath)
@@ -497,12 +512,12 @@ func buildRelease(cfg releaseConfig) error {
 	return moveOutputs(staging, cfg.OutDir, outputs)
 }
 
-func buildBinary(moduleRoot string, target buildTarget, command, outPath, version string) error {
+func buildBinary(moduleRoot string, target buildTarget, command, outPath, version, cacheRoot string) error {
 	ldflags := releaseLdflags(version)
 	args := []string{"build", "-trimpath", "-buildvcs=false", "-ldflags", ldflags, "-o", outPath, "./cmd/" + command}
 	cmd := exec.Command("go", args...)
 	cmd.Dir = moduleRoot
-	cmd.Env = buildEnv(target.goos, target.goarch)
+	cmd.Env = buildEnv(target.goos, target.goarch, cacheRoot)
 	var out bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &out
 	if err := cmd.Run(); err != nil {
@@ -511,17 +526,43 @@ func buildBinary(moduleRoot string, target buildTarget, command, outPath, versio
 	return nil
 }
 
-func buildEnv(goos, goarch string) []string {
-	env := make([]string, 0, len(os.Environ())+3)
+func buildEnv(goos, goarch, cacheRoot string) []string {
+	return cleanGoEnvironment(goos, goarch, cacheRoot)
+}
+
+func cleanGoEnvironment(goos, goarch, cacheRoot string) []string {
+	env := make([]string, 0, len(os.Environ())+12)
 	for _, item := range os.Environ() {
 		key, _, _ := strings.Cut(item, "=")
 		switch key {
-		case "CGO_ENABLED", "GOOS", "GOARCH":
+		case "CGO_ENABLED", "GOOS", "GOARCH", "GOFLAGS", "GOEXPERIMENT", "GOWORK",
+			"GOTOOLCHAIN", "GOCACHE", "GOPATH", "GOMODCACHE", "GOENV":
 			continue
 		}
 		env = append(env, item)
 	}
-	return append(env, "CGO_ENABLED=0", "GOOS="+goos, "GOARCH="+goarch)
+	env = append(env,
+		"CGO_ENABLED=0",
+		"GOFLAGS=",
+		"GOEXPERIMENT=",
+		"GOWORK=off",
+		"GOTOOLCHAIN=local",
+		"GOENV=off",
+	)
+	if goos != "" {
+		env = append(env, "GOOS="+goos)
+	}
+	if goarch != "" {
+		env = append(env, "GOARCH="+goarch)
+	}
+	if cacheRoot != "" {
+		env = append(env,
+			"GOCACHE="+filepath.Join(cacheRoot, "gocache"),
+			"GOPATH="+filepath.Join(cacheRoot, "gopath"),
+			"GOMODCACHE="+filepath.Join(cacheRoot, "gomodcache"),
+		)
+	}
+	return env
 }
 
 func collectCorpusEntries(corpusDir string) ([]archiveEntry, error) {
@@ -699,16 +740,16 @@ func findModuleRoot() (string, error) {
 
 func decodeChecksums(data []byte) (Checksums, error) {
 	var checksums Checksums
-	decoder := json.NewDecoder(bytes.NewReader(data))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&checksums); err != nil {
-		return checksums, fmt.Errorf("decode checksums.json: %w", err)
+	if err := decodeStrictJSON(data, &checksums, "checksums.json"); err != nil {
+		return checksums, err
 	}
-	var trailing any
-	if err := decoder.Decode(&trailing); !errors.Is(err, io.EOF) {
-		return checksums, errors.New("decode checksums.json: trailing data")
+	if err := validateReleaseVersion(checksums.Version); err != nil {
+		return checksums, fmt.Errorf("checksums.json has invalid release metadata: %w", err)
 	}
-	if checksums.Version == "" || checksums.Tag == "" || checksums.DafnyVersion != releaseDafnyVersion || checksums.SourceDateEpoch < 0 {
+	if err := validateReleaseTag(checksums.Tag, checksums.Version); err != nil {
+		return checksums, fmt.Errorf("checksums.json has invalid release metadata: %w", err)
+	}
+	if checksums.DafnyVersion != releaseDafnyVersion || checksums.SourceDateEpoch < 0 {
 		return checksums, errors.New("checksums.json has invalid release metadata")
 	}
 	if !isGitRevision(checksums.SourceRevision) {
@@ -717,19 +758,35 @@ func decodeChecksums(data []byte) (Checksums, error) {
 	if len(checksums.Assets) != len(supportedHosts) {
 		return checksums, errors.New("checksums.json has an unexpected host asset set")
 	}
+	seenArchives := map[string]bool{}
 	for _, host := range supportedHosts {
+		goos, goarch, _ := strings.Cut(host, "/")
 		asset, ok := checksums.Assets[host]
-		if !ok || asset.Archive == "" || !isHexDigest(asset.SHA256) || len(asset.Binaries) != 2 ||
+		wantArchive := fmt.Sprintf("provright-%s-%s-%s.tar.gz", checksums.Version, goos, goarch)
+		if !ok || asset.Archive != wantArchive || !isHexDigest(asset.SHA256) || len(asset.Binaries) != 2 ||
 			!isHexDigest(asset.Binaries["provright"]) || !isHexDigest(asset.Binaries["provright-corpus"]) {
 			return checksums, fmt.Errorf("checksums.json has an invalid asset for %s", host)
 		}
+		if seenArchives[asset.Archive] {
+			return checksums, fmt.Errorf("checksums.json has duplicate archive %q", asset.Archive)
+		}
+		seenArchives[asset.Archive] = true
 	}
-	if checksums.Plugin.Archive == "" || !isHexDigest(checksums.Plugin.SHA256) ||
+	wantPluginArchive := fmt.Sprintf("provright-plugin-%s-dafny%s.tar.gz", checksums.Version, releaseDafnyVersion)
+	if checksums.Plugin.Archive != wantPluginArchive || !isHexDigest(checksums.Plugin.SHA256) ||
 		checksums.Plugin.DLL != pluginDLLName || !isHexDigest(checksums.Plugin.DLLSHA256) {
 		return checksums, errors.New("checksums.json has invalid plugin metadata")
 	}
-	if checksums.Corpus.Archive == "" || !isHexDigest(checksums.Corpus.SHA256) {
+	if seenArchives[checksums.Plugin.Archive] {
+		return checksums, fmt.Errorf("checksums.json has duplicate archive %q", checksums.Plugin.Archive)
+	}
+	seenArchives[checksums.Plugin.Archive] = true
+	wantCorpusArchive := fmt.Sprintf("provright-corpus-%s.tar.gz", checksums.Version)
+	if checksums.Corpus.Archive != wantCorpusArchive || !isHexDigest(checksums.Corpus.SHA256) {
 		return checksums, errors.New("checksums.json has invalid corpus metadata")
+	}
+	if seenArchives[checksums.Corpus.Archive] {
+		return checksums, fmt.Errorf("checksums.json has duplicate archive %q", checksums.Corpus.Archive)
 	}
 	if checksums.SBOM.File != sbomFileName(checksums.Version) || !isHexDigest(checksums.SBOM.SHA256) {
 		return checksums, errors.New("checksums.json has invalid SBOM metadata")
@@ -761,8 +818,7 @@ func parseSHA256SUMS(data []byte) (map[string]string, error) {
 			continue
 		}
 		parts := strings.SplitN(line, "  ", 2)
-		if len(parts) != 2 || !isHexDigest(parts[0]) || parts[1] == "" ||
-			filepath.Base(parts[1]) != parts[1] || strings.ContainsAny(parts[1], `/\`) {
+		if len(parts) != 2 || !isHexDigest(parts[0]) || validateReleaseFileName(parts[1]) != nil {
 			return nil, fmt.Errorf("invalid SHA256SUMS line %q", line)
 		}
 		if _, exists := lines[parts[1]]; exists {
@@ -779,29 +835,82 @@ func parseSHA256SUMS(data []byte) (map[string]string, error) {
 	return lines, nil
 }
 
-func verifyRelease(dir string) error {
-	info, err := os.Lstat(dir)
-	if err != nil {
-		return fmt.Errorf("stat release directory: %w", err)
+type releaseShape int
+
+const (
+	releaseShapeCurrentUnsigned releaseShape = iota
+	releaseShapeCurrentSigned
+	releaseShapeLegacy
+)
+
+func currentReleaseExpectedNames(checksums Checksums, signed bool) []string {
+	names := []string{
+		"checksums.json",
+		"SHA256SUMS",
+		checksums.Plugin.Archive,
+		checksums.Corpus.Archive,
+		checksums.SBOM.File,
+		checksums.Provenance.File,
 	}
-	if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
-		return errors.New("release path must be a plain directory")
+	for _, host := range sortedTargetHosts() {
+		names = append(names, checksums.Assets[host].Archive)
 	}
-	checksumsData, err := os.ReadFile(filepath.Join(dir, "checksums.json"))
+	if signed {
+		names = append(names,
+			manifestFileName(checksums.Version),
+			signatureFileName(checksums.Version),
+		)
+	}
+	sort.Strings(names)
+	return names
+}
+
+func verifyCurrentRelease(dir string, allowed []releaseShape) (Checksums, []byte, releaseShape, error) {
+	cleaned, err := cleanReleaseDirectoryPath(dir, "release path")
 	if err != nil {
-		return fmt.Errorf("read checksums.json: %w", err)
+		return Checksums{}, nil, releaseShapeCurrentUnsigned, err
+	}
+	names, err := listSafeReleaseEntries(cleaned)
+	if err != nil {
+		return Checksums{}, nil, releaseShapeCurrentUnsigned, err
+	}
+	checksumsData, err := readReleaseFile(cleaned, "checksums.json")
+	if err != nil {
+		return Checksums{}, nil, releaseShapeCurrentUnsigned, err
 	}
 	checksums, err := decodeChecksums(checksumsData)
 	if err != nil {
-		return err
+		return Checksums{}, nil, releaseShapeCurrentUnsigned, err
 	}
-	sumsData, err := os.ReadFile(filepath.Join(dir, "SHA256SUMS"))
+	manifestName := manifestFileName(checksums.Version)
+	signatureName := signatureFileName(checksums.Version)
+	shape := releaseShapeCurrentUnsigned
+	if slices.Contains(names, manifestName) || slices.Contains(names, signatureName) {
+		shape = releaseShapeCurrentSigned
+	}
+	allowedShape := false
+	for _, candidate := range allowed {
+		if candidate == shape {
+			allowedShape = true
+			break
+		}
+	}
+	if !allowedShape {
+		if shape == releaseShapeCurrentSigned {
+			return Checksums{}, nil, shape, errors.New("signed release files require offline verification with a trust root")
+		}
+		return Checksums{}, nil, shape, errors.New("release shape is not allowed for this operation")
+	}
+	if err := auditReleaseFileSet(names, currentReleaseExpectedNames(checksums, shape == releaseShapeCurrentSigned)); err != nil {
+		return Checksums{}, nil, shape, err
+	}
+	sumsData, err := readBoundedRegularFile(filepath.Join(cleaned, "SHA256SUMS"), "SHA256SUMS", maxSHA256SUMSBytes)
 	if err != nil {
-		return fmt.Errorf("read SHA256SUMS: %w", err)
+		return Checksums{}, nil, shape, err
 	}
 	sums, err := parseSHA256SUMS(sumsData)
 	if err != nil {
-		return err
+		return Checksums{}, nil, shape, err
 	}
 	expectedArchives := map[string]string{}
 	for _, host := range supportedHosts {
@@ -811,78 +920,129 @@ func verifyRelease(dir string) error {
 	expectedArchives[checksums.Plugin.Archive] = checksums.Plugin.SHA256
 	expectedArchives[checksums.Corpus.Archive] = checksums.Corpus.SHA256
 	if len(sums) != len(expectedArchives) {
-		return fmt.Errorf("SHA256SUMS has %d archives, want %d", len(sums), len(expectedArchives))
+		return Checksums{}, nil, shape, fmt.Errorf("SHA256SUMS has %d archives, want %d", len(sums), len(expectedArchives))
 	}
-	for name, want := range expectedArchives {
+	archiveNames := make([]string, 0, len(expectedArchives))
+	for name := range expectedArchives {
+		archiveNames = append(archiveNames, name)
+	}
+	sort.Strings(archiveNames)
+	for _, name := range archiveNames {
+		want := expectedArchives[name]
 		got, ok := sums[name]
 		if !ok || got != want {
-			return fmt.Errorf("SHA256SUMS mismatch for %s", name)
+			return Checksums{}, nil, shape, fmt.Errorf("SHA256SUMS mismatch for %s", name)
 		}
-		actual, err := hashFile(filepath.Join(dir, name))
+		actual, err := hashReleaseFile(cleaned, name)
 		if err != nil {
-			return err
+			return Checksums{}, nil, shape, err
 		}
 		if actual != want {
-			return fmt.Errorf("archive digest mismatch for %s", name)
+			return Checksums{}, nil, shape, fmt.Errorf("archive digest mismatch for %s", name)
 		}
 	}
 
 	tempRoot, err := os.MkdirTemp("", verifyTempPrefix)
 	if err != nil {
-		return fmt.Errorf("create verification temp directory: %w", err)
+		return Checksums{}, nil, shape, fmt.Errorf("create verification temp directory: %w", err)
 	}
 	defer func() { _ = os.RemoveAll(tempRoot) }()
+	if err := rejectSymlinkComponents(tempRoot, "verification temp directory"); err != nil {
+		return Checksums{}, nil, shape, fmt.Errorf("verification temp directory: %w", err)
+	}
 
 	for _, host := range supportedHosts {
 		asset := checksums.Assets[host]
 		extractDir := filepath.Join(tempRoot, strings.ReplaceAll(host, "/", "-"))
-		if err := extractArchiveTo(filepath.Join(dir, asset.Archive), extractDir); err != nil {
-			return fmt.Errorf("extract %s: %w", asset.Archive, err)
+		if err := extractArchiveTo(filepath.Join(cleaned, asset.Archive), extractDir); err != nil {
+			return Checksums{}, nil, shape, fmt.Errorf("extract %s: %w", asset.Archive, err)
 		}
 		if err := checkExtractedLayout(extractDir, []string{"provright", "provright-corpus"}, false); err != nil {
-			return fmt.Errorf("%s layout: %w", asset.Archive, err)
+			return Checksums{}, nil, shape, fmt.Errorf("%s layout: %w", asset.Archive, err)
 		}
 		for _, binary := range []string{"provright", "provright-corpus"} {
 			actual, err := hashFile(filepath.Join(extractDir, binary))
 			if err != nil {
-				return err
+				return Checksums{}, nil, shape, err
 			}
 			if actual != asset.Binaries[binary] {
-				return fmt.Errorf("extracted %s digest mismatch for %s", binary, host)
+				return Checksums{}, nil, shape, fmt.Errorf("extracted %s digest mismatch for %s", binary, host)
 			}
 		}
 	}
 	pluginExtract := filepath.Join(tempRoot, "plugin")
-	if err := extractArchiveTo(filepath.Join(dir, checksums.Plugin.Archive), pluginExtract); err != nil {
-		return fmt.Errorf("extract %s: %w", checksums.Plugin.Archive, err)
+	if err := extractArchiveTo(filepath.Join(cleaned, checksums.Plugin.Archive), pluginExtract); err != nil {
+		return Checksums{}, nil, shape, fmt.Errorf("extract %s: %w", checksums.Plugin.Archive, err)
 	}
 	if err := checkExtractedLayout(pluginExtract, []string{pluginDLLName}, false); err != nil {
-		return fmt.Errorf("plugin layout: %w", err)
+		return Checksums{}, nil, shape, fmt.Errorf("plugin layout: %w", err)
 	}
 	pluginHash, err := hashFile(filepath.Join(pluginExtract, pluginDLLName))
 	if err != nil {
-		return err
+		return Checksums{}, nil, shape, err
 	}
 	if pluginHash != checksums.Plugin.DLLSHA256 {
-		return errors.New("extracted plugin DLL digest mismatch")
+		return Checksums{}, nil, shape, errors.New("extracted plugin DLL digest mismatch")
 	}
 	corpusExtract := filepath.Join(tempRoot, "corpus")
-	if err := extractArchiveTo(filepath.Join(dir, checksums.Corpus.Archive), corpusExtract); err != nil {
-		return fmt.Errorf("extract %s: %w", checksums.Corpus.Archive, err)
+	if err := extractArchiveTo(filepath.Join(cleaned, checksums.Corpus.Archive), corpusExtract); err != nil {
+		return Checksums{}, nil, shape, fmt.Errorf("extract %s: %w", checksums.Corpus.Archive, err)
 	}
 	if err := checkExtractedLayout(corpusExtract, []string{"base", "cases", "MIGRATION.md"}, true); err != nil {
-		return fmt.Errorf("corpus layout: %w", err)
+		return Checksums{}, nil, shape, fmt.Errorf("corpus layout: %w", err)
 	}
 	if err := corpus.ValidateCorpus(corpusExtract); err != nil {
-		return fmt.Errorf("validate extracted corpus: %w", err)
+		return Checksums{}, nil, shape, fmt.Errorf("validate extracted corpus: %w", err)
 	}
-	if err := verifyReleaseAttestations(dir, checksums); err != nil {
+	if err := verifyReleaseAttestations(cleaned, checksums); err != nil {
+		return Checksums{}, nil, shape, err
+	}
+	return checksums, checksumsData, shape, nil
+}
+
+func verifyRelease(dir string) error {
+	cleaned, err := cleanReleaseDirectoryPath(dir, "release path")
+	if err != nil {
 		return err
 	}
-	return nil
+	checksumsData, err := readReleaseFile(cleaned, "checksums.json")
+	if err != nil {
+		return err
+	}
+	if _, err := decodeChecksums(checksumsData); err == nil {
+		_, _, _, err := verifyCurrentRelease(cleaned, []releaseShape{releaseShapeCurrentUnsigned, releaseShapeCurrentSigned})
+		return err
+	}
+	if legacy, legacyErr := decodeLegacyChecksums(checksumsData); legacyErr == nil {
+		return verifyLegacyRelease(cleaned, legacy)
+	}
+	_, currentErr := decodeChecksums(checksumsData)
+	return currentErr
+}
+
+func verifyStructuralRelease(dir string) error {
+	cleaned, err := cleanReleaseDirectoryPath(dir, "release path")
+	if err != nil {
+		return err
+	}
+	checksumsData, err := readReleaseFile(cleaned, "checksums.json")
+	if err != nil {
+		return err
+	}
+	if _, err := decodeChecksums(checksumsData); err == nil {
+		_, _, _, err := verifyCurrentRelease(cleaned, []releaseShape{releaseShapeCurrentUnsigned})
+		return err
+	} else if legacy, legacyErr := decodeLegacyChecksums(checksumsData); legacyErr == nil {
+		return verifyLegacyRelease(cleaned, legacy)
+	} else {
+		return err
+	}
 }
 
 func extractArchiveTo(archivePath, destDir string) error {
+	if err := rejectSymlinkComponents(destDir, "extraction directory"); err != nil {
+		return err
+	}
 	if err := os.MkdirAll(destDir, dirMode); err != nil {
 		return err
 	}

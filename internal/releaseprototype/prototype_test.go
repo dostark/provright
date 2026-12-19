@@ -185,3 +185,62 @@ func TestSigningPrototypeMissingRequiredAttestation(t *testing.T) {
 		t.Fatalf("Verify() error = %v, want required-attestation rejection", err)
 	}
 }
+
+func TestSigningPrototypeRejectsDuplicateIdentityIDs(t *testing.T) {
+	privateKey := testPrivateKey()
+	root := testTrustRoot(privateKey.Public().(ed25519.PublicKey))
+	root.Keyless = append(root.Keyless, KeylessIdentity{
+		ID:        testSignerID,
+		Issuer:    "https://other-issuer.invalid",
+		PublicKey: append(ed25519.PublicKey(nil), root.Keyless[0].PublicKey...),
+	})
+	manifest := testManifest(testKeylessSigner())
+	bundle := signedBundle(t, manifest, privateKey)
+	if err := Verify(manifest, root, bundle); err == nil || !strings.Contains(err.Error(), "duplicate") {
+		t.Fatalf("Verify(duplicate keyless ID) error = %v, want duplicate rejection", err)
+	}
+	root = testTrustRoot(privateKey.Public().(ed25519.PublicKey))
+	root.OrganizationKeys = append(root.OrganizationKeys, root.OrganizationKeys[0])
+	manifest = testManifest(testOrganizationSigner())
+	bundle = signedBundle(t, manifest, privateKey)
+	if err := Verify(manifest, root, bundle); err == nil || !strings.Contains(err.Error(), "duplicate") {
+		t.Fatalf("Verify(duplicate organization key ID) error = %v, want duplicate rejection", err)
+	}
+}
+
+func TestSigningPrototypeRotationAndFingerprintRevocation(t *testing.T) {
+	oldPrivate := testPrivateKey()
+	newPrivate := ed25519.NewKeyFromSeed(bytes.Repeat([]byte{0x43}, ed25519.SeedSize))
+	oldPublic := oldPrivate.Public().(ed25519.PublicKey)
+	newPublic := newPrivate.Public().(ed25519.PublicKey)
+	oldSigner := Signer{Kind: SignerKindOrganization, ID: "organization:kms:release-key-v1"}
+	newSigner := Signer{Kind: SignerKindOrganization, ID: "organization:kms:release-key-v2"}
+	root := &TrustRoot{
+		SchemaVersion:               TrustRootSchemaVersion,
+		MinimumReleaseSchemaVersion: ManifestSchemaVersion,
+		Keyless:                     []KeylessIdentity{},
+		OrganizationKeys: []OrganizationKey{
+			{ID: oldSigner.ID, PublicKey: append(ed25519.PublicKey(nil), oldPublic...)},
+			{ID: newSigner.ID, PublicKey: append(ed25519.PublicKey(nil), newPublic...)},
+		},
+		RequiredAttestations: []string{"sbom", "provenance"},
+		RevokedKeys:          []string{PublicKeyFingerprint(oldPublic)},
+	}
+	newManifest := testManifest(newSigner)
+	newBundle := signedBundle(t, newManifest, newPrivate)
+	if err := Verify(newManifest, root, newBundle); err != nil {
+		t.Fatalf("Verify(rotated new key with old fingerprint revoked) error = %v", err)
+	}
+	oldManifest := testManifest(oldSigner)
+	oldBundle := signedBundle(t, oldManifest, oldPrivate)
+	if err := Verify(oldManifest, root, oldBundle); err == nil || !strings.Contains(err.Error(), "revoked") {
+		t.Fatalf("Verify(old key fingerprint revoked) error = %v, want revoked rejection", err)
+	}
+	root.RevokedKeys = []string{oldSigner.ID}
+	if err := Verify(newManifest, root, newBundle); err != nil {
+		t.Fatalf("Verify(rotated new key with old ID revoked) error = %v", err)
+	}
+	if err := Verify(oldManifest, root, oldBundle); err == nil || !strings.Contains(err.Error(), "revoked") {
+		t.Fatalf("Verify(old ID revoked) error = %v, want revoked rejection", err)
+	}
+}

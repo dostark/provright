@@ -15,6 +15,9 @@ func Verify(manifest ReleaseManifest, root *TrustRoot, bundle SignatureBundle) e
 	if root.SchemaVersion != TrustRootSchemaVersion {
 		return fmt.Errorf("unsupported trust root schema version %d", root.SchemaVersion)
 	}
+	if err := validateTrustRootIdentities(root); err != nil {
+		return err
+	}
 	if manifest.SchemaVersion < root.MinimumReleaseSchemaVersion {
 		return fmt.Errorf("release manifest schema version %d is below trust-root minimum %d",
 			manifest.SchemaVersion, root.MinimumReleaseSchemaVersion)
@@ -51,29 +54,69 @@ func Verify(manifest ReleaseManifest, root *TrustRoot, bundle SignatureBundle) e
 	return nil
 }
 
+func validateTrustRootIdentities(root *TrustRoot) error {
+	seenIDs := map[string]string{}
+	for _, identity := range root.Keyless {
+		if identity.ID == "" || identity.Issuer == "" || len(identity.PublicKey) != ed25519.PublicKeySize {
+			return fmt.Errorf("trust root has invalid keyless identity %q", identity.ID)
+		}
+		if previous, ok := seenIDs[identity.ID]; ok {
+			return fmt.Errorf("trust root has duplicate identity id %q (%s and keyless)", identity.ID, previous)
+		}
+		seenIDs[identity.ID] = "keyless"
+	}
+	for _, key := range root.OrganizationKeys {
+		if key.ID == "" || len(key.PublicKey) != ed25519.PublicKeySize {
+			return fmt.Errorf("trust root has invalid organization key %q", key.ID)
+		}
+		if previous, ok := seenIDs[key.ID]; ok {
+			return fmt.Errorf("trust root has duplicate identity id %q (%s and organization)", key.ID, previous)
+		}
+		seenIDs[key.ID] = "organization"
+	}
+	return nil
+}
+
 func trustedPublicKey(root *TrustRoot, signer Signer) (ed25519.PublicKey, error) {
-	if revoked(root, signer.ID) {
+	if slices.Contains(root.RevokedKeys, signer.ID) {
 		return nil, fmt.Errorf("signer identity %q is revoked", signer.ID)
 	}
+	var publicKey ed25519.PublicKey
 	switch signer.Kind {
 	case SignerKindKeyless:
+		matches := 0
 		for _, identity := range root.Keyless {
 			if identity.ID == signer.ID && identity.Issuer == signer.Issuer {
+				matches++
 				if len(identity.PublicKey) != ed25519.PublicKeySize {
 					return nil, fmt.Errorf("keyless identity %q has an invalid public key", identity.ID)
 				}
-				return identity.PublicKey, nil
+				publicKey = identity.PublicKey
 			}
 		}
+		if matches > 1 {
+			return nil, fmt.Errorf("signer identity %q is ambiguous in trust root", signer.ID)
+		}
 	case SignerKindOrganization:
+		matches := 0
 		for _, key := range root.OrganizationKeys {
 			if key.ID == signer.ID {
+				matches++
 				if len(key.PublicKey) != ed25519.PublicKeySize {
 					return nil, fmt.Errorf("organization key %q has an invalid public key", key.ID)
 				}
-				return key.PublicKey, nil
+				publicKey = key.PublicKey
 			}
 		}
+		if matches > 1 {
+			return nil, fmt.Errorf("signer identity %q is ambiguous in trust root", signer.ID)
+		}
 	}
-	return nil, fmt.Errorf("signer identity %q is not trusted", signer.ID)
+	if len(publicKey) == 0 {
+		return nil, fmt.Errorf("signer identity %q is not trusted", signer.ID)
+	}
+	if revoked(root, signer.ID, publicKey) {
+		return nil, fmt.Errorf("signer identity %q or key fingerprint %s is revoked", signer.ID, PublicKeyFingerprint(publicKey))
+	}
+	return publicKey, nil
 }

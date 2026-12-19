@@ -18,6 +18,7 @@ const (
 	testReleaseSignerID     = "workflow:release:repo:dostark/provright"
 	testReleaseSignerIssuer = "https://token.actions.githubusercontent.com"
 	testReleaseOrgSignerID  = "organization:kms:release-key"
+	checksumsFile           = "checksums.json"
 )
 
 func testReleaseKey(seed byte) ed25519.PrivateKey {
@@ -102,7 +103,6 @@ func signedReleaseFixture(t *testing.T, kind releaseprototype.SignerKind) (strin
 
 func TestReleaseManifestSignatureVerifies(t *testing.T) {
 	for _, kind := range []releaseprototype.SignerKind{
-		releaseprototype.SignerKindKeyless,
 		releaseprototype.SignerKindOrganization,
 	} {
 		t.Run(string(kind), func(t *testing.T) {
@@ -192,7 +192,7 @@ func TestReleaseManifestSignatureVerifies(t *testing.T) {
 }
 
 func TestReleaseManifestSignatureRejectsTamperedArtifact(t *testing.T) {
-	outDir, _, _, rootPath := signedReleaseFixture(t, releaseprototype.SignerKindKeyless)
+	outDir, _, _, rootPath := signedReleaseFixture(t, releaseprototype.SignerKindOrganization)
 	archivePath := filepath.Join(outDir, "provright-0.1.0-linux-amd64.tar.gz")
 	data, err := os.ReadFile(archivePath)
 	if err != nil {
@@ -209,23 +209,17 @@ func TestReleaseManifestSignatureRejectsTamperedArtifact(t *testing.T) {
 }
 
 func TestReleaseManifestSignatureRejectsWrongIdentity(t *testing.T) {
-	outDir, privateKey, _, _ := signedReleaseFixture(t, releaseprototype.SignerKindKeyless)
+	outDir, privateKey, _, _ := signedReleaseFixture(t, releaseprototype.SignerKindOrganization)
 	root := testHybridTrustRoot(testReleasePublicKey(privateKey))
-	root.Keyless[0].ID = "workflow:release:repo:unknown"
+	root.OrganizationKeys[0].ID = "organization:kms:unknown"
 	wrongIDPath := writeTrustRootFixture(t, root)
 	if _, err := verifySignedRelease(outDir, wrongIDPath); err == nil || !strings.Contains(err.Error(), "not trusted") {
 		t.Fatalf("verifySignedRelease(wrong ID) error = %v, want untrusted identity", err)
 	}
-	root = testHybridTrustRoot(testReleasePublicKey(privateKey))
-	root.Keyless[0].Issuer = "https://issuer.invalid"
-	wrongIssuerPath := writeTrustRootFixture(t, root)
-	if _, err := verifySignedRelease(outDir, wrongIssuerPath); err == nil || !strings.Contains(err.Error(), "not trusted") {
-		t.Fatalf("verifySignedRelease(wrong issuer) error = %v, want untrusted identity", err)
-	}
 }
 
 func TestReleaseManifestSignatureRejectsWrongTrustRoot(t *testing.T) {
-	outDir, privateKey, _, _ := signedReleaseFixture(t, releaseprototype.SignerKindKeyless)
+	outDir, privateKey, _, _ := signedReleaseFixture(t, releaseprototype.SignerKindOrganization)
 	wrongKeyRoot := testHybridTrustRoot(testReleasePublicKey(testReleaseKey(0x99)))
 	wrongRootPath := writeTrustRootFixture(t, wrongKeyRoot)
 	if _, err := verifySignedRelease(outDir, wrongRootPath); err == nil || !strings.Contains(err.Error(), "signature") {
@@ -240,9 +234,9 @@ func TestReleaseManifestSignatureRejectsWrongTrustRoot(t *testing.T) {
 }
 
 func TestReleaseManifestSignatureRejectsRevokedKey(t *testing.T) {
-	outDir, privateKey, _, _ := signedReleaseFixture(t, releaseprototype.SignerKindKeyless)
+	outDir, privateKey, _, _ := signedReleaseFixture(t, releaseprototype.SignerKindOrganization)
 	root := testHybridTrustRoot(testReleasePublicKey(privateKey))
-	root.RevokedKeys = []string{testReleaseSignerID}
+	root.RevokedKeys = []string{testReleaseOrgSignerID}
 	rootPath := writeTrustRootFixture(t, root)
 	if _, err := verifySignedRelease(outDir, rootPath); err == nil || !strings.Contains(err.Error(), "revoked") {
 		t.Fatalf("verifySignedRelease(revoked key) error = %v, want revoked rejection", err)
@@ -300,13 +294,17 @@ func TestReleaseWorkflowRefusesSigningOnUntrustedPRJob(t *testing.T) {
 		t.Error("release workflow triggers on pull_request")
 	}
 	testJob := workflowJobBlock(t, releaseWorkflow, "test")
+	reproJob := workflowJobBlock(t, releaseWorkflow, "reproducibility")
 	buildJob := workflowJobBlock(t, releaseWorkflow, "build")
 	signJob := workflowJobBlock(t, releaseWorkflow, "sign")
-	if strings.Contains(testJob, "secrets.") || strings.Contains(buildJob, "secrets.") {
-		t.Error("test or build job references signing secrets")
+	if strings.Contains(testJob, "secrets.") || strings.Contains(reproJob, "secrets.") || strings.Contains(buildJob, "secrets.") {
+		t.Error("test, reproducibility, or build job references signing secrets")
 	}
-	if !strings.Contains(buildJob, "needs: test") {
-		t.Error("build job does not depend on test job")
+	if !strings.Contains(reproJob, "needs: test") {
+		t.Error("reproducibility job does not depend on test job")
+	}
+	if !strings.Contains(buildJob, "needs: reproducibility") {
+		t.Error("build job does not depend on reproducibility job")
 	}
 	if !strings.Contains(signJob, "needs: build") {
 		t.Error("sign job does not depend on build job")
@@ -327,7 +325,7 @@ func TestReleaseWorkflowRefusesSigningOnUntrustedPRJob(t *testing.T) {
 }
 
 func TestReleaseReceiptRecordsVerification(t *testing.T) {
-	outDir, _, signer, rootPath := signedReleaseFixture(t, releaseprototype.SignerKindKeyless)
+	outDir, _, signer, rootPath := signedReleaseFixture(t, releaseprototype.SignerKindOrganization)
 	receipt, err := verifySignedRelease(outDir, rootPath)
 	if err != nil {
 		t.Fatalf("verifySignedRelease() error = %v", err)
@@ -456,6 +454,12 @@ func TestReleaseSignatureDoesNotChangeArtifactDigest(t *testing.T) {
 		t.Fatalf("signed release files = %d, want 12", len(entries))
 	}
 	for name, want := range before {
+		// Signing records the signing job identity, signing stack and signer in
+		// provenance, so provenance and checksums are rebound; archives, SBOM and
+		// SHA256SUMS must keep their digests.
+		if name == checksumsFile || name == provenanceFileName("0.1.0") {
+			continue
+		}
 		got, err := hashFile(filepath.Join(outDir, name))
 		if err != nil {
 			t.Fatal(err)
@@ -482,6 +486,16 @@ func TestReleaseSignatureDoesNotChangeArtifactDigest(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, artifact := range manifest.Artifacts {
+		actual, err := hashFile(filepath.Join(outDir, artifact.Name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if actual != artifact.SHA256 {
+			t.Errorf("manifest artifact %s digest = %s, actual = %s", artifact.Name, artifact.SHA256, actual)
+		}
+		if artifact.Name == provenanceFileName("0.1.0") {
+			continue
+		}
 		if before[artifact.Name] != artifact.SHA256 {
 			t.Errorf("manifest artifact %s digest = %s, pre-sign digest = %s", artifact.Name, artifact.SHA256, before[artifact.Name])
 		}

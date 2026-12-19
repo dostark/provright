@@ -32,7 +32,7 @@ func offlineReasons(report offlineVerificationReport) string {
 }
 
 func TestOfflineVerifierAcceptsValidRelease(t *testing.T) {
-	outDir, _, _, rootPath := signedReleaseFixture(t, releaseprototype.SignerKindKeyless)
+	outDir, _, _, rootPath := signedReleaseFixture(t, releaseprototype.SignerKindOrganization)
 	report := verifyOfflineRelease(outDir, rootPath)
 	if report.SchemaVersion != offlineReportSchemaVersion || report.Status != offlineStatusValid || len(report.Reasons) != 0 {
 		t.Fatalf("offline report = %+v", report)
@@ -44,8 +44,8 @@ func TestOfflineVerifierAcceptsValidRelease(t *testing.T) {
 		report.SourceRevision != testReproducibleRevision {
 		t.Fatalf("offline report metadata = %+v", report)
 	}
-	if report.Signer == nil || report.Signer.Kind != releaseprototype.SignerKindKeyless ||
-		report.Signer.ID != testReleaseSignerID || report.Signer.Issuer != testReleaseSignerIssuer {
+	if report.Signer == nil || report.Signer.Kind != releaseprototype.SignerKindOrganization ||
+		report.Signer.ID != testReleaseOrgSignerID || report.Signer.Issuer != "" {
 		t.Fatalf("offline report signer = %+v", report.Signer)
 	}
 	code, stdout, stderr, cliReport := runOfflineVerifyCLI(t, outDir, rootPath)
@@ -79,7 +79,7 @@ func TestOfflineVerifierAcceptsValidRelease(t *testing.T) {
 }
 
 func TestOfflineVerifierRejectsMissingAsset(t *testing.T) {
-	outDir, _, _, rootPath := signedReleaseFixture(t, releaseprototype.SignerKindKeyless)
+	outDir, _, _, rootPath := signedReleaseFixture(t, releaseprototype.SignerKindOrganization)
 	missing := "provright-0.1.0-linux-amd64.tar.gz"
 	if err := os.Remove(filepath.Join(outDir, missing)); err != nil {
 		t.Fatal(err)
@@ -97,7 +97,7 @@ func TestOfflineVerifierRejectsMissingAsset(t *testing.T) {
 }
 
 func TestOfflineVerifierRejectsExtraAsset(t *testing.T) {
-	outDir, _, _, rootPath := signedReleaseFixture(t, releaseprototype.SignerKindKeyless)
+	outDir, _, _, rootPath := signedReleaseFixture(t, releaseprototype.SignerKindOrganization)
 	extra := "provright-0.1.0-extra.tar.gz"
 	if err := os.WriteFile(filepath.Join(outDir, extra), []byte("extra\n"), archiveMode); err != nil {
 		t.Fatal(err)
@@ -115,7 +115,7 @@ func TestOfflineVerifierRejectsExtraAsset(t *testing.T) {
 }
 
 func TestOfflineVerifierRejectsDigestMismatch(t *testing.T) {
-	outDir, _, _, rootPath := signedReleaseFixture(t, releaseprototype.SignerKindKeyless)
+	outDir, _, _, rootPath := signedReleaseFixture(t, releaseprototype.SignerKindOrganization)
 	archivePath := filepath.Join(outDir, "provright-0.1.0-linux-amd64.tar.gz")
 	data, err := os.ReadFile(archivePath)
 	if err != nil {
@@ -136,7 +136,7 @@ func TestOfflineVerifierRejectsDigestMismatch(t *testing.T) {
 }
 
 func TestOfflineVerifierRejectsSignatureMismatch(t *testing.T) {
-	outDir, _, _, rootPath := signedReleaseFixture(t, releaseprototype.SignerKindKeyless)
+	outDir, _, _, rootPath := signedReleaseFixture(t, releaseprototype.SignerKindOrganization)
 	signaturePath := filepath.Join(outDir, signatureFileName("0.1.0"))
 	data, err := os.ReadFile(signaturePath)
 	if err != nil {
@@ -166,7 +166,7 @@ func TestOfflineVerifierRejectsSignatureMismatch(t *testing.T) {
 }
 
 func TestOfflineVerifierRejectsSBOMMismatch(t *testing.T) {
-	outDir, _, _, rootPath := signedReleaseFixture(t, releaseprototype.SignerKindKeyless)
+	outDir, _, _, rootPath := signedReleaseFixture(t, releaseprototype.SignerKindOrganization)
 	checksums := loadReleaseChecksums(t, outDir)
 	sbomPath := filepath.Join(outDir, checksums.SBOM.File)
 	data, err := os.ReadFile(sbomPath)
@@ -191,7 +191,7 @@ func TestOfflineVerifierRejectsSBOMMismatch(t *testing.T) {
 }
 
 func TestOfflineVerifierRejectsProvenanceMismatch(t *testing.T) {
-	outDir, _, _, rootPath := signedReleaseFixture(t, releaseprototype.SignerKindKeyless)
+	outDir, _, _, rootPath := signedReleaseFixture(t, releaseprototype.SignerKindOrganization)
 	checksums := loadReleaseChecksums(t, outDir)
 	provenancePath := filepath.Join(outDir, checksums.Provenance.File)
 	data, err := os.ReadFile(provenancePath)
@@ -222,7 +222,7 @@ func TestOfflineVerifierRejectsProvenanceMismatch(t *testing.T) {
 }
 
 func TestOfflineVerifierRejectsCorpusMismatch(t *testing.T) {
-	outDir, _, _, rootPath := signedReleaseFixture(t, releaseprototype.SignerKindKeyless)
+	outDir, _, _, rootPath := signedReleaseFixture(t, releaseprototype.SignerKindOrganization)
 	checksums := loadReleaseChecksums(t, outDir)
 	corpusPath := filepath.Join(outDir, checksums.Corpus.Archive)
 	data, err := os.ReadFile(corpusPath)
@@ -245,7 +245,7 @@ func TestOfflineVerifierRejectsCorpusMismatch(t *testing.T) {
 }
 
 func TestOfflineVerifierRejectsSymlinkedPath(t *testing.T) {
-	outDir, _, _, rootPath := signedReleaseFixture(t, releaseprototype.SignerKindKeyless)
+	outDir, _, _, rootPath := signedReleaseFixture(t, releaseprototype.SignerKindOrganization)
 	t.Run("release_directory", func(t *testing.T) {
 		link := filepath.Join(t.TempDir(), "release-link")
 		if err := os.Symlink(outDir, link); err != nil {
@@ -303,7 +303,7 @@ func TestOfflineVerifierRejectsSymlinkedPath(t *testing.T) {
 }
 
 func TestOfflineVerifierRejectsMalformedManifest(t *testing.T) {
-	outDir, _, _, rootPath := signedReleaseFixture(t, releaseprototype.SignerKindKeyless)
+	outDir, _, _, rootPath := signedReleaseFixture(t, releaseprototype.SignerKindOrganization)
 	manifestPath := filepath.Join(outDir, manifestFileName("0.1.0"))
 	if err := os.WriteFile(manifestPath, []byte(`{"schema_version": 1`), archiveMode); err != nil {
 		t.Fatal(err)
@@ -319,7 +319,7 @@ func TestOfflineVerifierRejectsMalformedManifest(t *testing.T) {
 }
 
 func TestOfflineVerifierDeterministicReport(t *testing.T) {
-	outDir, _, _, rootPath := signedReleaseFixture(t, releaseprototype.SignerKindKeyless)
+	outDir, _, _, rootPath := signedReleaseFixture(t, releaseprototype.SignerKindOrganization)
 	first := verifyOfflineRelease(outDir, rootPath)
 	second := verifyOfflineRelease(outDir, rootPath)
 	firstData, err := renderOfflineVerificationReport(first)
@@ -358,7 +358,7 @@ func TestOfflineVerifierDeterministicReport(t *testing.T) {
 }
 
 func TestOfflineVerifierNoNetworkAccess(t *testing.T) {
-	outDir, _, _, rootPath := signedReleaseFixture(t, releaseprototype.SignerKindKeyless)
+	outDir, _, _, rootPath := signedReleaseFixture(t, releaseprototype.SignerKindOrganization)
 	for _, key := range []string{"HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy"} {
 		t.Setenv(key, "http://127.0.0.1:1")
 	}

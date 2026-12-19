@@ -19,6 +19,7 @@ const (
 	releaseReceiptSchemaVersion = 1
 	signerKindKeyless           = "keyless"
 	signerKindOrganization      = "organization"
+	signingStackOrganizationKey = "organization-key"
 )
 
 type releaseReceiptSigner struct {
@@ -62,7 +63,32 @@ func validReleaseSignerKind(kind string) bool {
 	return kind == signerKindKeyless || kind == signerKindOrganization
 }
 
+func signingStackForKind(kind string) (string, error) {
+	switch releaseprototype.SignerKind(kind) {
+	case releaseprototype.SignerKindOrganization:
+		return signingStackOrganizationKey, nil
+	case releaseprototype.SignerKindKeyless:
+		return "", errors.New("keyless OIDC/Sigstore signing is not implemented; use organization key signing")
+	default:
+		return "", fmt.Errorf("unsupported release signer kind %q", kind)
+	}
+}
+
 func signReleaseFromConfig(cfg releaseConfig) error {
+	if _, err := signingStackForKind(cfg.SignerKind); err != nil {
+		return err
+	}
+	dirAbs, err := filepath.Abs(filepath.Clean(cfg.SignDir))
+	if err != nil {
+		return fmt.Errorf("resolve release directory: %w", err)
+	}
+	keyAbs, err := filepath.Abs(filepath.Clean(cfg.SigningKeyFile))
+	if err != nil {
+		return fmt.Errorf("resolve signing key path: %w", err)
+	}
+	if rel, err := filepath.Rel(dirAbs, keyAbs); err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return errors.New("signing key file must not be inside the release directory")
+	}
 	privateKey, err := loadSigningKeyFile(cfg.SigningKeyFile)
 	if err != nil {
 		return err
@@ -76,18 +102,57 @@ func signReleaseFromConfig(cfg releaseConfig) error {
 }
 
 func signReleaseDir(dir string, signer releaseprototype.Signer, privateKey ed25519.PrivateKey) error {
-	if err := verifyRelease(dir); err != nil {
+	stack, err := signingStackForKind(string(signer.Kind))
+	if err != nil {
+		return err
+	}
+	cleaned := filepath.Clean(dir)
+	checksums, _, _, err := verifyCurrentRelease(cleaned, []releaseShape{releaseShapeCurrentUnsigned})
+	if err != nil {
 		return fmt.Errorf("verify release before signing: %w", err)
 	}
-	checksumsData, err := readReleaseFile(dir, "checksums.json")
+	provenanceData, err := readReleaseFile(cleaned, checksums.Provenance.File)
 	if err != nil {
 		return err
 	}
-	checksums, err := decodeChecksums(checksumsData)
+	statement, err := parseProvenance(provenanceData)
 	if err != nil {
 		return err
 	}
-	sumsData, err := readReleaseFile(dir, "SHA256SUMS")
+	if err := requireReproducibleProvenance(statement); err != nil {
+		return fmt.Errorf("sign release: %w", err)
+	}
+	statement.Predicate.BuildDefinition.InternalParameters.Signing = &provenanceSigning{
+		JobIdentity:  releaseSigningJobIdentity,
+		Stack:        stack,
+		SignerKind:   string(signer.Kind),
+		SignerID:     signer.ID,
+		SignerIssuer: signer.Issuer,
+	}
+	if err := validateProvenanceSigning(statement, signer, true); err != nil {
+		return err
+	}
+	updatedProvenance, err := json.MarshalIndent(statement, "", "  ")
+	if err != nil {
+		return fmt.Errorf("encode provenance attestation: %w", err)
+	}
+	updatedProvenance = append(updatedProvenance, '\n')
+	if _, err := parseProvenance(updatedProvenance); err != nil {
+		return fmt.Errorf("validate updated provenance attestation: %w", err)
+	}
+	if err := writeReleaseFile(cleaned, checksums.Provenance.File, updatedProvenance); err != nil {
+		return err
+	}
+	checksums.Provenance.SHA256 = hashBytes(updatedProvenance)
+	updatedChecksums, err := json.MarshalIndent(checksums, "", "  ")
+	if err != nil {
+		return fmt.Errorf("encode checksums.json: %w", err)
+	}
+	updatedChecksums = append(updatedChecksums, '\n')
+	if err := writeReleaseFile(cleaned, "checksums.json", updatedChecksums); err != nil {
+		return err
+	}
+	sumsData, err := readReleaseFile(cleaned, "SHA256SUMS")
 	if err != nil {
 		return err
 	}
@@ -98,7 +163,7 @@ func signReleaseDir(dir string, signer releaseprototype.Signer, privateKey ed255
 		TagCommit:       checksums.SourceRevision,
 		DafnyVersion:    checksums.DafnyVersion,
 		SourceDateEpoch: checksums.SourceDateEpoch,
-		ChecksumsSHA256: hashBytes(checksumsData),
+		ChecksumsSHA256: hashBytes(updatedChecksums),
 		SHA256SUMSHA256: hashBytes(sumsData),
 		Attestations:    []string{"provenance", "sbom"},
 		Artifacts:       releaseManifestArtifacts(checksums),
@@ -117,10 +182,10 @@ func signReleaseDir(dir string, signer releaseprototype.Signer, privateKey ed255
 		return fmt.Errorf("encode release signature bundle: %w", err)
 	}
 	bundleData = append(bundleData, '\n')
-	if err := writeReleaseOutputFile(dir, manifestFileName(checksums.Version), canonical); err != nil {
+	if err := writeReleaseOutputFile(cleaned, manifestFileName(checksums.Version), canonical); err != nil {
 		return err
 	}
-	return writeReleaseOutputFile(dir, signatureFileName(checksums.Version), bundleData)
+	return writeReleaseOutputFile(cleaned, signatureFileName(checksums.Version), bundleData)
 }
 
 func releaseManifestArtifacts(checksums Checksums) []releaseprototype.Artifact {
@@ -142,23 +207,14 @@ func releaseManifestArtifacts(checksums Checksums) []releaseprototype.Artifact {
 }
 
 func writeReleaseOutputFile(dir, name string, data []byte) error {
-	path := filepath.Join(dir, name)
-	info, err := os.Lstat(path)
-	if err == nil {
-		if !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 {
-			return fmt.Errorf("release output %s must be a regular non-symlink file", name)
-		}
-	} else if !os.IsNotExist(err) {
-		return fmt.Errorf("stat release output %s: %w", name, err)
-	}
-	if err := os.WriteFile(path, data, archiveMode); err != nil {
-		return fmt.Errorf("write %s: %w", name, err)
+	if err := writeReleaseFile(dir, name, data); err != nil {
+		return err
 	}
 	return nil
 }
 
 func loadSigningKeyFile(path string) (ed25519.PrivateKey, error) {
-	data, err := readRegularFile(path, "signing key file")
+	data, err := readBoundedRegularFile(path, "signing key file", maxSigningKeyBytes)
 	if err != nil {
 		return nil, err
 	}
@@ -172,23 +228,15 @@ func loadSigningKeyFile(path string) (ed25519.PrivateKey, error) {
 	return ed25519.NewKeyFromSeed(decoded), nil
 }
 
-func readRegularFile(path, label string) ([]byte, error) {
-	info, err := os.Lstat(path)
-	if err != nil {
-		return nil, fmt.Errorf("stat %s: %w", label, err)
-	}
-	if !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 {
-		return nil, fmt.Errorf("%s must be a regular non-symlink file", label)
-	}
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return nil, fmt.Errorf("read %s: %w", label, err)
-	}
-	return data, nil
-}
-
 func loadTrustRoot(path string) (releaseprototype.TrustRoot, []byte, error) {
-	info, err := os.Lstat(path)
+	if err := rejectSymlinkComponents(path, "trust root"); err != nil {
+		if errors.Is(err, errSymlinkComponent) {
+			return releaseprototype.TrustRoot{}, nil, errors.New("trust root must not be a symlink")
+		}
+		return releaseprototype.TrustRoot{}, nil, err
+	}
+	cleaned := filepath.Clean(path)
+	info, err := os.Lstat(cleaned)
 	if err != nil {
 		return releaseprototype.TrustRoot{}, nil, fmt.Errorf("stat trust root: %w", err)
 	}
@@ -196,12 +244,12 @@ func loadTrustRoot(path string) (releaseprototype.TrustRoot, []byte, error) {
 		return releaseprototype.TrustRoot{}, nil, errors.New("trust root must not be a symlink")
 	}
 	if info.IsDir() {
-		return loadTrustRootDirectory(path)
+		return loadTrustRootDirectory(cleaned)
 	}
 	if !info.Mode().IsRegular() {
 		return releaseprototype.TrustRoot{}, nil, errors.New("trust root must be a regular file or directory")
 	}
-	data, err := readRegularFile(path, "trust root")
+	data, err := readBoundedRegularFile(cleaned, "trust root", maxTrustRootBytes)
 	if err != nil {
 		return releaseprototype.TrustRoot{}, nil, err
 	}
@@ -224,6 +272,9 @@ func decodeTrustRoot(data []byte) (releaseprototype.TrustRoot, error) {
 }
 
 func loadTrustRootDirectory(dir string) (releaseprototype.TrustRoot, []byte, error) {
+	if err := rejectSymlinkComponents(dir, "trust root directory"); err != nil {
+		return releaseprototype.TrustRoot{}, nil, err
+	}
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return releaseprototype.TrustRoot{}, nil, fmt.Errorf("read trust root directory: %w", err)
@@ -233,15 +284,20 @@ func loadTrustRootDirectory(dir string) (releaseprototype.TrustRoot, []byte, err
 	}
 	roots := make([]releaseprototype.TrustRoot, 0, len(entries))
 	for _, entry := range entries {
-		if !entry.Type().IsRegular() {
-			return releaseprototype.TrustRoot{}, nil, fmt.Errorf("trust root directory entry %s must be a regular non-symlink file", entry.Name())
-		}
 		if !strings.HasSuffix(entry.Name(), ".json") {
 			return releaseprototype.TrustRoot{}, nil, fmt.Errorf("trust root directory entry %s is not a JSON file", entry.Name())
 		}
-		data, err := os.ReadFile(filepath.Join(dir, entry.Name()))
+		entryPath := filepath.Join(dir, entry.Name())
+		entryInfo, err := os.Lstat(entryPath)
 		if err != nil {
-			return releaseprototype.TrustRoot{}, nil, fmt.Errorf("read trust root %s: %w", entry.Name(), err)
+			return releaseprototype.TrustRoot{}, nil, fmt.Errorf("stat trust root %s: %w", entry.Name(), err)
+		}
+		if !entryInfo.Mode().IsRegular() || entryInfo.Mode()&os.ModeSymlink != 0 {
+			return releaseprototype.TrustRoot{}, nil, fmt.Errorf("trust root directory entry %s must be a regular non-symlink file", entry.Name())
+		}
+		data, err := readBoundedRegularFile(entryPath, "trust root "+entry.Name(), maxTrustRootBytes)
+		if err != nil {
+			return releaseprototype.TrustRoot{}, nil, err
 		}
 		root, err := decodeTrustRoot(data)
 		if err != nil {
@@ -321,18 +377,30 @@ func validateTrustRoot(root releaseprototype.TrustRoot) error {
 	if len(root.Keyless) == 0 && len(root.OrganizationKeys) == 0 {
 		return errors.New("trust root must name at least one keyless identity or organization key")
 	}
+	seenIDs := map[string]string{}
+	seenKeyless := map[string]bool{}
 	for _, identity := range root.Keyless {
 		if identity.ID == "" || identity.Issuer == "" || len(identity.PublicKey) != ed25519.PublicKeySize {
 			return fmt.Errorf("trust root has invalid keyless identity %q", identity.ID)
 		}
+		pair := identity.ID + "\x00" + identity.Issuer
+		if seenKeyless[pair] || seenIDs[identity.ID] != "" {
+			return fmt.Errorf("trust root has duplicate keyless identity id %q", identity.ID)
+		}
+		seenKeyless[pair] = true
+		seenIDs[identity.ID] = "keyless"
 	}
 	for _, key := range root.OrganizationKeys {
 		if key.ID == "" || len(key.PublicKey) != ed25519.PublicKeySize {
 			return fmt.Errorf("trust root has invalid organization key %q", key.ID)
 		}
+		if seenIDs[key.ID] != "" {
+			return fmt.Errorf("trust root has duplicate organization key id %q", key.ID)
+		}
+		seenIDs[key.ID] = "organization"
 	}
 	for _, revoked := range root.RevokedKeys {
-		if revoked == "" {
+		if strings.TrimSpace(revoked) == "" {
 			return errors.New("trust root has an empty revoked key id")
 		}
 	}
@@ -383,6 +451,20 @@ func verifySignedRelease(dir, trustRootPath string) (releaseReceipt, error) {
 	if err := releaseprototype.Verify(manifest, &root, bundle); err != nil {
 		return releaseReceipt{}, err
 	}
+	provenanceData, err := readReleaseFile(dir, checksums.Provenance.File)
+	if err != nil {
+		return releaseReceipt{}, err
+	}
+	statement, err := parseProvenance(provenanceData)
+	if err != nil {
+		return releaseReceipt{}, err
+	}
+	if err := validateProvenanceSigning(statement, manifest.Signer, true); err != nil {
+		return releaseReceipt{}, err
+	}
+	if err := requireReproducibleProvenance(statement); err != nil {
+		return releaseReceipt{}, err
+	}
 	sortedArtifacts := slices.Clone(manifest.Artifacts)
 	slices.SortFunc(sortedArtifacts, func(a, b releaseprototype.Artifact) int {
 		if cmp := strings.Compare(a.Name, b.Name); cmp != 0 {
@@ -424,6 +506,23 @@ func verifySignedRelease(dir, trustRootPath string) (releaseReceipt, error) {
 }
 
 func verifyManifestBinding(manifest releaseprototype.ReleaseManifest, checksums Checksums, checksumsData, sumsData []byte) error {
+	if err := validateReleaseVersion(manifest.Version); err != nil {
+		return err
+	}
+	if err := validateReleaseTag(manifest.Tag, manifest.Version); err != nil {
+		return err
+	}
+	if !isGitRevision(manifest.TagCommit) {
+		return fmt.Errorf("release manifest tag_commit %q is not a valid commit", manifest.TagCommit)
+	}
+	if _, err := releaseprototype.CanonicalManifest(manifest); err != nil {
+		return err
+	}
+	for _, artifact := range manifest.Artifacts {
+		if err := validateReleaseFileName(artifact.Name); err != nil {
+			return fmt.Errorf("release manifest artifact: %w", err)
+		}
+	}
 	if manifest.Version != checksums.Version {
 		return fmt.Errorf("release manifest version %q does not match release version %q", manifest.Version, checksums.Version)
 	}
@@ -475,6 +574,12 @@ func verifyManifestBinding(manifest releaseprototype.ReleaseManifest, checksums 
 }
 
 func writeReceiptFile(path string, receipt releaseReceipt) error {
+	if err := rejectSymlinkComponents(path, "release receipt"); err != nil {
+		if errors.Is(err, errSymlinkComponent) {
+			return errors.New("release receipt path contains a symlink")
+		}
+		return err
+	}
 	data, err := json.MarshalIndent(receipt, "", "  ")
 	if err != nil {
 		return fmt.Errorf("encode release receipt: %w", err)
@@ -482,6 +587,12 @@ func writeReceiptFile(path string, receipt releaseReceipt) error {
 	data = append(data, '\n')
 	if err := os.MkdirAll(filepath.Dir(path), dirMode); err != nil {
 		return fmt.Errorf("create receipt directory: %w", err)
+	}
+	if err := rejectSymlinkComponents(path, "release receipt"); err != nil {
+		if errors.Is(err, errSymlinkComponent) {
+			return errors.New("release receipt path contains a symlink")
+		}
+		return err
 	}
 	info, err := os.Lstat(path)
 	if err == nil {

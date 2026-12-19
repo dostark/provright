@@ -17,6 +17,7 @@ import (
 const (
 	reproducibleReportSchemaVersion = 1
 	reproducibleTempPrefix          = "provright-reproducible-"
+	pinnedGoVersion                 = "go1.27.5"
 	pinnedDotnetSDKVersion          = "8.0.415"
 	pinnedDotnetRuntimeVersion      = "8.0.21"
 )
@@ -58,6 +59,7 @@ type reproducibleConfig struct {
 	DafnyHome       string
 	ReportPath      string
 	SourceRevision  string
+	fixtureMode     bool
 }
 
 type artifactDigest struct {
@@ -112,8 +114,22 @@ func runReproducibleBuild(cfg reproducibleConfig, stdout io.Writer, buildPlugin 
 	if cfg.Version == "" || cfg.Tag == "" || cfg.OutDir == "" {
 		return errors.New("invalid reproducible build configuration: missing version, tag or output directory")
 	}
+	if err := validateReleaseVersion(cfg.Version); err != nil {
+		return err
+	}
+	if err := validateReleaseTag(cfg.Tag, cfg.Version); err != nil {
+		return err
+	}
 	if cfg.SourceDateEpoch < 0 {
 		return errors.New("invalid reproducible build configuration: negative source date epoch")
+	}
+	if err := rejectSymlinkComponents(cfg.OutDir, "release output directory"); err != nil {
+		return err
+	}
+	if cfg.ReportPath != "" {
+		if err := rejectSymlinkComponents(cfg.ReportPath, "reproducibility report path"); err != nil {
+			return err
+		}
 	}
 	moduleRoot := cfg.ModuleRoot
 	if moduleRoot == "" {
@@ -133,9 +149,21 @@ func runReproducibleBuild(cfg reproducibleConfig, stdout io.Writer, buildPlugin 
 	if buildPlugin == nil {
 		buildPlugin = buildCleanPlugin
 	}
-	sourceRevision, err := resolveSourceRevision(moduleRoot, cfg.SourceRevision)
-	if err != nil {
-		return err
+	var sourceRevision string
+	var err error
+	if cfg.fixtureMode {
+		if !isGitRevision(strings.TrimSpace(cfg.SourceRevision)) {
+			return fmt.Errorf("source revision %q is not a 40- or 64-character lowercase hex commit", cfg.SourceRevision)
+		}
+		sourceRevision = strings.TrimSpace(cfg.SourceRevision)
+	} else {
+		if strings.TrimSpace(cfg.SourceRevision) != "" {
+			return errors.New("source revision override is not supported for release builds")
+		}
+		sourceRevision, err = resolveTaggedSourceRevision(moduleRoot, cfg.Tag)
+		if err != nil {
+			return err
+		}
 	}
 	goVersion, err := resolveGoVersion(moduleRoot)
 	if err != nil {
@@ -146,6 +174,9 @@ func runReproducibleBuild(cfg reproducibleConfig, stdout io.Writer, buildPlugin 
 		return fmt.Errorf("create reproducibility work directory: %w", err)
 	}
 	defer func() { _ = os.RemoveAll(workRoot) }()
+	if err := rejectSymlinkComponents(workRoot, "reproducibility work directory"); err != nil {
+		return err
+	}
 
 	first, err := executeReproduciblePass(cfg, filepath.Join(workRoot, "first"), sourceRevision, goVersion, buildPlugin)
 	if err != nil {
@@ -177,8 +208,14 @@ func runReproducibleBuild(cfg reproducibleConfig, stdout io.Writer, buildPlugin 
 		return err
 	}
 	if cfg.ReportPath != "" {
+		if err := rejectSymlinkComponents(cfg.ReportPath, "reproducibility report path"); err != nil {
+			return err
+		}
 		if err := os.MkdirAll(filepath.Dir(cfg.ReportPath), dirMode); err != nil {
 			return fmt.Errorf("create report directory: %w", err)
+		}
+		if err := rejectSymlinkComponents(cfg.ReportPath, "reproducibility report path"); err != nil {
+			return err
 		}
 		if err := os.WriteFile(cfg.ReportPath, reportData, archiveMode); err != nil {
 			return fmt.Errorf("write reproducibility report: %w", err)
@@ -194,12 +231,34 @@ func executeReproduciblePass(cfg reproducibleConfig, workRoot, sourceRevision, g
 	if buildPlugin == nil {
 		return reproduciblePass{}, errors.New("missing plugin builder")
 	}
+	if err := rejectSymlinkComponents(workRoot, "reproducibility build directory"); err != nil {
+		return reproduciblePass{}, err
+	}
 	if err := os.MkdirAll(workRoot, dirMode); err != nil {
 		return reproduciblePass{}, fmt.Errorf("create build directory: %w", err)
 	}
-	plugin, err := buildPlugin(workRoot, cfg.PluginSource, cfg.DafnyHome)
+	sourceDir := filepath.Join(workRoot, "source")
+	if err := copyGoModuleSource(cfg.ModuleRoot, sourceDir); err != nil {
+		return reproduciblePass{}, fmt.Errorf("copy release source: %w", err)
+	}
+	pluginSource := cfg.PluginSource
+	if rel, err := filepath.Rel(cfg.ModuleRoot, cfg.PluginSource); err == nil && rel != "." &&
+		!strings.HasPrefix(rel, ".."+string(filepath.Separator)) && rel != ".." {
+		pluginSource = filepath.Join(sourceDir, rel)
+	} else {
+		passPluginSource := filepath.Join(workRoot, "plugin-source")
+		if err := copyRegularTree(cfg.PluginSource, passPluginSource, true); err != nil {
+			return reproduciblePass{}, fmt.Errorf("copy plugin source: %w", err)
+		}
+		pluginSource = passPluginSource
+	}
+	plugin, err := buildPlugin(workRoot, pluginSource, cfg.DafnyHome)
 	if err != nil {
 		return reproduciblePass{}, fmt.Errorf("build plugin: %w", err)
+	}
+	passCorpusDir := filepath.Join(workRoot, "corpus")
+	if err := copyRegularTree(cfg.CorpusDir, passCorpusDir, false); err != nil {
+		return reproduciblePass{}, fmt.Errorf("copy release corpus: %w", err)
 	}
 	if plugin.DLLPath == "" || plugin.DLLSHA256 == "" {
 		return reproduciblePass{}, errors.New("plugin builder returned an incomplete plugin result")
@@ -222,6 +281,7 @@ func executeReproduciblePass(cfg reproducibleConfig, workRoot, sourceRevision, g
 		SourceRevision: sourceRevision,
 		GoVersion:      goVersion,
 		BuilderID:      releaseWorkflowIdentity,
+		Reproducible:   true,
 		Plugin:         pluginInputs,
 	}
 	releaseCfg := releaseConfig{
@@ -230,9 +290,10 @@ func executeReproduciblePass(cfg reproducibleConfig, workRoot, sourceRevision, g
 		OutDir:          releaseDir,
 		PluginDLL:       plugin.DLLPath,
 		SourceDateEpoch: cfg.SourceDateEpoch,
-		CorpusDir:       cfg.CorpusDir,
-		ModuleRoot:      cfg.ModuleRoot,
+		CorpusDir:       passCorpusDir,
+		ModuleRoot:      sourceDir,
 		BuildMetadata:   &metadata,
+		IsolatedGoCache: true,
 	}
 	if err := buildRelease(releaseCfg); err != nil {
 		return reproduciblePass{}, fmt.Errorf("clean release build: %w", err)
@@ -401,7 +462,7 @@ func collectReleaseArtifacts(dir string) ([]artifactDigest, []string, error) {
 }
 
 func readReleaseChecksums(dir string) (Checksums, error) {
-	data, err := os.ReadFile(filepath.Join(dir, "checksums.json"))
+	data, err := readReleaseFile(dir, "checksums.json")
 	if err != nil {
 		return Checksums{}, fmt.Errorf("read clean release checksums.json: %w", err)
 	}
@@ -452,6 +513,7 @@ func releaseLdflags(version string) string {
 func resolveGoVersion(moduleRoot string) (string, error) {
 	cmd := exec.Command("go", "env", "GOVERSION")
 	cmd.Dir = moduleRoot
+	cmd.Env = cleanGoEnvironment("", "", "")
 	var out bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &out
 	if err := cmd.Run(); err != nil {
@@ -461,24 +523,65 @@ func resolveGoVersion(moduleRoot string) (string, error) {
 	if version == "" {
 		return "", errors.New("read Go version: empty GOVERSION")
 	}
+	if version != pinnedGoVersion {
+		return "", fmt.Errorf("Go version %q does not match pinned %s", version, pinnedGoVersion)
+	}
 	return version, nil
 }
 
-func resolveSourceRevision(moduleRoot, override string) (string, error) {
-	revision := strings.TrimSpace(override)
-	if revision == "" {
-		cmd := exec.Command("git", "rev-parse", "HEAD")
-		cmd.Dir = moduleRoot
-		out, err := cmd.CombinedOutput()
-		if err != nil {
-			return "", fmt.Errorf("read source revision: %w: %s", err, tail(string(out)))
-		}
-		revision = strings.TrimSpace(string(out))
+func requireCleanWorktree(moduleRoot string) error {
+	cmd := exec.Command("git", "status", "--porcelain", "--untracked-files=all")
+	cmd.Dir = moduleRoot
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		return fmt.Errorf("read git worktree status: %w: %s", err, tail(string(out)))
 	}
+	if strings.TrimSpace(string(out)) != "" {
+		return errors.New("git worktree is not clean; commit or remove changes before a release build")
+	}
+	return nil
+}
+
+func gitCommitRevision(moduleRoot, ref string) (string, error) {
+	cmd := exec.Command("git", "rev-parse", "--verify", ref)
+	cmd.Dir = moduleRoot
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		return "", fmt.Errorf("resolve %s: %w: %s", ref, err, tail(string(out)))
+	}
+	revision := strings.TrimSpace(string(out))
 	if !isGitRevision(revision) {
-		return "", fmt.Errorf("source revision %q is not a 40- or 64-character lowercase hex commit", revision)
+		return "", fmt.Errorf("revision %q for %s is not a commit", revision, ref)
 	}
 	return revision, nil
+}
+
+func resolveSourceRevision(moduleRoot, override string) (string, error) {
+	if strings.TrimSpace(override) != "" {
+		return "", errors.New("source revision override is not supported for release builds")
+	}
+	if err := requireCleanWorktree(moduleRoot); err != nil {
+		return "", err
+	}
+	return gitCommitRevision(moduleRoot, "HEAD")
+}
+
+func resolveTaggedSourceRevision(moduleRoot, tag string) (string, error) {
+	if err := requireCleanWorktree(moduleRoot); err != nil {
+		return "", err
+	}
+	head, err := gitCommitRevision(moduleRoot, "HEAD")
+	if err != nil {
+		return "", err
+	}
+	tagCommit, err := gitCommitRevision(moduleRoot, "refs/tags/"+tag+"^{commit}")
+	if err != nil {
+		return "", fmt.Errorf("resolve release tag %q: %w", tag, err)
+	}
+	if tagCommit != head {
+		return "", fmt.Errorf("release tag %q points to %s, but checked-out HEAD is %s", tag, tagCommit, head)
+	}
+	return head, nil
 }
 
 func isGitRevision(value string) bool {
@@ -662,6 +765,86 @@ func verifyPinnedDafnyAssemblies(dafnyHome string) ([]assemblyDigest, error) {
 		assemblies = append(assemblies, assemblyDigest{Name: want.Name, SHA256: digest})
 	}
 	return assemblies, nil
+}
+
+func copyGoModuleSource(srcRoot, destRoot string) error {
+	if err := os.MkdirAll(destRoot, dirMode); err != nil {
+		return err
+	}
+	for _, item := range []string{"go.mod", "cmd", "internal", "plugin"} {
+		src := filepath.Join(srcRoot, item)
+		info, err := os.Lstat(src)
+		if err != nil {
+			return fmt.Errorf("stat %s: %w", item, err)
+		}
+		if info.Mode()&os.ModeSymlink != 0 {
+			return fmt.Errorf("source entry %s is a symlink", item)
+		}
+		dest := filepath.Join(destRoot, item)
+		if info.IsDir() {
+			if err := copyRegularTree(src, dest, item == "plugin"); err != nil {
+				return err
+			}
+			continue
+		}
+		if !info.Mode().IsRegular() {
+			return fmt.Errorf("source entry %s is not a regular file", item)
+		}
+		data, err := os.ReadFile(src)
+		if err != nil {
+			return err
+		}
+		if err := os.WriteFile(dest, data, archiveMode); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func copyRegularTree(sourceDir, destDir string, skipObjBin bool) error {
+	info, err := os.Lstat(sourceDir)
+	if err != nil {
+		return err
+	}
+	if info.Mode()&os.ModeSymlink != 0 {
+		return fmt.Errorf("source %s is a symlink", sourceDir)
+	}
+	if !info.IsDir() {
+		return fmt.Errorf("source %s is not a directory", sourceDir)
+	}
+	if err := os.MkdirAll(destDir, dirMode); err != nil {
+		return err
+	}
+	return filepath.WalkDir(sourceDir, func(current string, entry fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(sourceDir, current)
+		if err != nil {
+			return err
+		}
+		if rel == "." {
+			return nil
+		}
+		if skipObjBin && entry.IsDir() && (entry.Name() == "obj" || entry.Name() == "bin") {
+			return filepath.SkipDir
+		}
+		if entry.Type()&os.ModeSymlink != 0 {
+			return fmt.Errorf("source entry %s is a symlink", rel)
+		}
+		target := filepath.Join(destDir, rel)
+		if entry.IsDir() {
+			return os.MkdirAll(target, dirMode)
+		}
+		if !entry.Type().IsRegular() {
+			return fmt.Errorf("source entry %s is not a regular file", rel)
+		}
+		data, err := os.ReadFile(current)
+		if err != nil {
+			return err
+		}
+		return os.WriteFile(target, data, archiveMode)
+	})
 }
 
 func copyPluginSources(sourceDir, destDir string) error {

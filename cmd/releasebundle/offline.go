@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -130,6 +131,15 @@ func (v *offlineVerifier) finalize() {
 }
 
 func (v *offlineVerifier) run() {
+	if err := rejectSymlinkComponents(v.dir, "release path"); err != nil {
+		if errors.Is(err, errSymlinkComponent) {
+			v.addInvalid("release path contains a symlink")
+		} else {
+			v.addUnverifiable("release directory is unavailable")
+		}
+		return
+	}
+	v.dir = filepath.Clean(v.dir)
 	info, err := os.Lstat(v.dir)
 	if err != nil {
 		v.addUnverifiable("release directory is unavailable")
@@ -178,7 +188,11 @@ func (v *offlineVerifier) run() {
 	}
 	checksums, err := decodeChecksums(checksumsData)
 	if err != nil {
-		v.addInvalid("checksums.json: %v", err)
+		if _, legacyErr := decodeLegacyChecksums(checksumsData); legacyErr == nil {
+			v.addInvalid("checksums.json: legacy release schema requires -verify -structural")
+		} else {
+			v.addInvalid("checksums.json: %v", err)
+		}
 		return
 	}
 	v.report.Version = checksums.Version
@@ -240,15 +254,18 @@ func (v *offlineVerifier) run() {
 		}
 	}
 
+	bindingOK := false
 	if manifestOK && sumsData != nil {
 		if err := verifyManifestBinding(manifest, checksums, checksumsData, sumsData); err != nil {
 			v.addInvalid("release manifest: %v", err)
+		} else {
+			bindingOK = true
 		}
 	}
-	if manifestOK && sumsOK {
+	if manifestOK && sumsOK && bindingOK {
 		v.checkSHA256SUMSAgainstManifest(manifest, sums, checksums)
 	}
-	if manifestOK {
+	if manifestOK && bindingOK {
 		artifacts := slices.Clone(manifest.Artifacts)
 		slices.SortFunc(artifacts, func(a, b releaseprototype.Artifact) int {
 			if cmp := strings.Compare(a.Name, b.Name); cmp != 0 {
@@ -257,6 +274,10 @@ func (v *offlineVerifier) run() {
 			return strings.Compare(a.SHA256, b.SHA256)
 		})
 		for _, artifact := range artifacts {
+			if err := validateReleaseFileName(artifact.Name); err != nil {
+				v.addInvalid("release manifest: %v", err)
+				continue
+			}
 			digest, err := hashReleaseFile(v.dir, artifact.Name)
 			if err != nil {
 				v.addInvalid("digest mismatch for %s: %v", artifact.Name, err)
@@ -271,7 +292,7 @@ func (v *offlineVerifier) run() {
 		v.verifySignature(manifest, bundle)
 	}
 
-	v.verifyAttestations(checksums)
+	v.verifyAttestations(checksums, manifest, bindingOK)
 	v.verifyExtraction(checksums)
 }
 
@@ -333,6 +354,14 @@ func (v *offlineVerifier) verifySignature(manifest releaseprototype.ReleaseManif
 		v.addUnverifiable("trust root is required for signed release verification")
 		return
 	}
+	if err := rejectSymlinkComponents(v.trustRootPath, "trust root path"); err != nil {
+		if errors.Is(err, errSymlinkComponent) {
+			v.addInvalid("trust root path contains a symlink")
+			return
+		}
+		v.addUnverifiable("trust root is unavailable")
+		return
+	}
 	info, err := os.Lstat(v.trustRootPath)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -366,7 +395,7 @@ func (v *offlineVerifier) verifySignature(manifest releaseprototype.ReleaseManif
 	}
 }
 
-func (v *offlineVerifier) verifyAttestations(checksums Checksums) {
+func (v *offlineVerifier) verifyAttestations(checksums Checksums, manifest releaseprototype.ReleaseManifest, manifestOK bool) {
 	var sbomDoc sbomDocument
 	sbomOK := false
 	sbomData, err := readReleaseFile(v.dir, checksums.SBOM.File)
@@ -403,6 +432,14 @@ func (v *offlineVerifier) verifyAttestations(checksums Checksums) {
 			if err := verifyProvenance(statement, checksums); err != nil {
 				v.addInvalid("provenance: %v", err)
 			}
+			if err := requireReproducibleProvenance(statement); err != nil {
+				v.addInvalid("provenance: %v", err)
+			}
+			if manifestOK {
+				if err := validateProvenanceSigning(statement, manifest.Signer, true); err != nil {
+					v.addInvalid("provenance: %v", err)
+				}
+			}
 		}
 	}
 	if sbomOK && provenanceOK {
@@ -416,6 +453,15 @@ func (v *offlineVerifier) verifyExtraction(checksums Checksums) {
 	tempRoot, err := os.MkdirTemp("", offlineTempPrefix)
 	if err != nil {
 		v.addUnverifiable("extraction: %v", err)
+		return
+	}
+	if err := rejectSymlinkComponents(tempRoot, "extraction directory"); err != nil {
+		if errors.Is(err, errSymlinkComponent) {
+			v.addInvalid("extraction path contains a symlink")
+		} else {
+			v.addUnverifiable("extraction: %v", err)
+		}
+		_ = os.RemoveAll(tempRoot)
 		return
 	}
 	v.tempRoot = tempRoot
@@ -468,36 +514,10 @@ func (v *offlineVerifier) verifyExtraction(checksums Checksums) {
 	}
 }
 
-func hashReleaseFile(dir, name string) (string, error) {
-	path := filepath.Join(dir, name)
-	info, err := os.Lstat(path)
-	if err != nil {
-		return "", fmt.Errorf("%s: %w", name, err)
-	}
-	if info.Mode()&os.ModeSymlink != 0 || !info.Mode().IsRegular() {
-		return "", fmt.Errorf("%s is not a regular non-symlink file", name)
-	}
-	return hashFile(path)
-}
-
 func renderOfflineVerificationReport(report offlineVerificationReport) ([]byte, error) {
 	data, err := json.MarshalIndent(report, "", "  ")
 	if err != nil {
 		return nil, fmt.Errorf("encode offline verification report: %w", err)
 	}
 	return append(data, '\n'), nil
-}
-
-func signedReleaseFilesPresent(dir string) bool {
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		return false
-	}
-	for _, entry := range entries {
-		name := entry.Name()
-		if strings.HasSuffix(name, "-release-manifest.json") || strings.HasSuffix(name, "-signature.json") {
-			return true
-		}
-	}
-	return false
 }

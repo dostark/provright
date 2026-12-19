@@ -56,6 +56,7 @@ func testReproducibleConfig(t *testing.T, outDir, corpusDir string) reproducible
 		ModuleRoot:      cfg.ModuleRoot,
 		PluginSource:    filepath.Join(cfg.ModuleRoot, "plugin"),
 		SourceRevision:  testReproducibleRevision,
+		fixtureMode:     true,
 	}
 }
 

@@ -434,7 +434,7 @@ func TestReleaseChecksumVerification(t *testing.T) {
 	scratch := t.TempDir()
 	t.Setenv("TMPDIR", scratch)
 	var stdout, stderr bytes.Buffer
-	if code := Run([]string{"-verify", outDir}, &stdout, &stderr); code != 0 {
+	if code := Run([]string{"-verify", outDir, "-structural"}, &stdout, &stderr); code != 0 {
 		t.Fatalf("verify = exit %d stdout=%q stderr=%q", code, stdout.String(), stderr.String())
 	}
 	if !strings.Contains(stdout.String(), "verification ok") {
@@ -446,7 +446,7 @@ func TestReleaseChecksumVerification(t *testing.T) {
 	for i, tc := range tamperCases {
 		t.Run(tc.name, func(t *testing.T) {
 			var out, errOut bytes.Buffer
-			code := Run([]string{"-verify", tamperedDirs[i]}, &out, &errOut)
+			code := Run([]string{"-verify", tamperedDirs[i], "-structural"}, &out, &errOut)
 			if code != 1 || errOut.Len() == 0 {
 				t.Fatalf("tampered verify = exit %d stdout=%q stderr=%q", code, out.String(), errOut.String())
 			}
@@ -663,7 +663,7 @@ func TestReleaseVerifyRejectsOversizedArchive(t *testing.T) {
 			scratch := t.TempDir()
 			t.Setenv("TMPDIR", scratch)
 			var stdout, stderr bytes.Buffer
-			code := Run([]string{"-verify", dir}, &stdout, &stderr)
+			code := Run([]string{"-verify", dir, "-structural"}, &stdout, &stderr)
 			if code != 1 || !strings.Contains(stderr.String(), tc.want) {
 				t.Fatalf("verify = exit %d stdout=%q stderr=%q, want %q", code, stdout.String(), stderr.String(), tc.want)
 			}

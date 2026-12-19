@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 )
 
 const (
@@ -68,6 +69,9 @@ func CanonicalManifest(manifest ReleaseManifest) ([]byte, error) {
 		manifest.DafnyVersion == "" || manifest.ChecksumsSHA256 == "" || manifest.SHA256SUMSHA256 == "" {
 		return nil, errors.New("release manifest is missing a required field")
 	}
+	if !validManifestName(manifest.Version) || !validManifestName(manifest.Tag) {
+		return nil, fmt.Errorf("release manifest has an invalid version or tag")
+	}
 	if manifest.SourceDateEpoch < 0 {
 		return nil, errors.New("release manifest source_date_epoch must be non-negative")
 	}
@@ -85,10 +89,18 @@ func CanonicalManifest(manifest ReleaseManifest) ([]byte, error) {
 			return nil, errors.New("release manifest attestation must be non-empty")
 		}
 	}
+	seenArtifacts := map[string]bool{}
 	for _, artifact := range manifest.Artifacts {
 		if artifact.Name == "" || artifact.SHA256 == "" {
 			return nil, errors.New("release manifest artifact must have a name and digest")
 		}
+		if !validManifestName(artifact.Name) {
+			return nil, fmt.Errorf("release manifest artifact has an invalid name %q", artifact.Name)
+		}
+		if seenArtifacts[artifact.Name] {
+			return nil, fmt.Errorf("release manifest has duplicate artifact name %q", artifact.Name)
+		}
+		seenArtifacts[artifact.Name] = true
 	}
 	canonical := manifest
 	canonical.Attestations = slices.Clone(manifest.Attestations)
@@ -128,4 +140,18 @@ func sha256Hex(data []byte) string {
 
 func validSignerKind(kind SignerKind) bool {
 	return kind == SignerKindKeyless || kind == SignerKindOrganization
+}
+
+func validManifestName(name string) bool {
+	if name == "" || name == "." || name == ".." || strings.HasPrefix(name, ".") {
+		return false
+	}
+	for _, r := range name {
+		if r >= '0' && r <= '9' || r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' ||
+			r == '.' || r == '_' || r == '-' || r == '+' {
+			continue
+		}
+		return false
+	}
+	return true
 }

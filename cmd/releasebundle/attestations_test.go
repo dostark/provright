@@ -16,6 +16,7 @@ func buildAttestedRelease(t *testing.T) (string, releaseConfig) {
 	pluginPath := stubPluginDLL(t)
 	outDir := t.TempDir()
 	cfg := newReleaseConfig(t, outDir, corpusDir, pluginPath)
+	cfg.BuildMetadata.Reproducible = true
 	if err := buildRelease(cfg); err != nil {
 		t.Fatalf("buildRelease() error = %v", err)
 	}
@@ -373,7 +374,7 @@ func TestSBOMAndProvenanceNotIncludedInArtifactArchive(t *testing.T) {
 		}
 	}
 	var stdout, stderr bytes.Buffer
-	if code := Run([]string{"-verify", outDir}, &stdout, &stderr); code != 0 {
-		t.Fatalf("verify = exit %d stderr=%q", code, stderr.String())
+	if code := Run([]string{"-verify", outDir, "-structural"}, &stdout, &stderr); code != 0 {
+		t.Fatalf("structural verify = exit %d stderr=%q", code, stderr.String())
 	}
 }
