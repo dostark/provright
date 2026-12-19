@@ -63,6 +63,13 @@ type releaseConfig struct {
 	ReportPath      string
 	SourceRevision  string
 	BuildMetadata   *releaseMetadata
+	SignDir         string
+	SigningKeyFile  string
+	SignerKind      string
+	SignerID        string
+	SignerIssuer    string
+	TrustRootPath   string
+	ReceiptPath     string
 }
 
 func (cfg releaseConfig) reproducibleConfig() reproducibleConfig {
@@ -129,11 +136,31 @@ func Run(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 	if cfg.VerifyDir != "" {
-		if err := verifyRelease(cfg.VerifyDir); err != nil {
+		if cfg.TrustRootPath != "" {
+			receipt, err := verifySignedRelease(cfg.VerifyDir, cfg.TrustRootPath)
+			if err != nil {
+				_, _ = fmt.Fprintln(stderr, commandName+":", err)
+				return 1
+			}
+			if cfg.ReceiptPath != "" {
+				if err := writeReceiptFile(cfg.ReceiptPath, receipt); err != nil {
+					_, _ = fmt.Fprintln(stderr, commandName+":", err)
+					return 1
+				}
+			}
+		} else if err := verifyRelease(cfg.VerifyDir); err != nil {
 			_, _ = fmt.Fprintln(stderr, commandName+":", err)
 			return 1
 		}
 		_, _ = fmt.Fprintf(stdout, "release verification ok: %s\n", cfg.VerifyDir)
+		return 0
+	}
+	if cfg.SignDir != "" {
+		if err := signReleaseFromConfig(cfg); err != nil {
+			_, _ = fmt.Fprintln(stderr, commandName+":", err)
+			return 1
+		}
+		_, _ = fmt.Fprintf(stdout, "release signed: %s\n", cfg.SignDir)
 		return 0
 	}
 	if cfg.Reproducible {
@@ -169,6 +196,13 @@ func parseArgs(args []string) (releaseConfig, error) {
 	flags.StringVar(&cfg.DafnyHome, "dafny-home", "", "Dafny 4.11.0 home used to build the plugin in reproducible mode")
 	flags.StringVar(&cfg.ReportPath, "report", "", "path for the deterministic reproducibility report")
 	flags.StringVar(&cfg.SourceRevision, "source-revision", "", "source revision recorded in the reproducibility report")
+	flags.StringVar(&cfg.SignDir, "sign", "", "sign a release directory with a manifest and signature bundle")
+	flags.StringVar(&cfg.SigningKeyFile, "signing-key-file", "", "base64 Ed25519 seed file used to sign a release")
+	flags.StringVar(&cfg.SignerKind, "signer-kind", "", "release signer kind: keyless or organization")
+	flags.StringVar(&cfg.SignerID, "signer-id", "", "release signer identity")
+	flags.StringVar(&cfg.SignerIssuer, "signer-issuer", "", "keyless release signer issuer")
+	flags.StringVar(&cfg.TrustRootPath, "trust-root", "", "explicit hybrid trust-root JSON file for signed release verification")
+	flags.StringVar(&cfg.ReceiptPath, "receipt", "", "write a deterministic release verification receipt JSON file")
 	if err := flags.Parse(args); err != nil {
 		return releaseConfig{}, err
 	}
@@ -176,7 +210,31 @@ func parseArgs(args []string) (releaseConfig, error) {
 		return releaseConfig{}, fmt.Errorf("unexpected positional arguments: %v", flags.Args())
 	}
 	if cfg.VerifyDir != "" {
+		if cfg.SignDir != "" {
+			return releaseConfig{}, errors.New("-verify and -sign cannot be combined")
+		}
+		if cfg.ReceiptPath != "" && cfg.TrustRootPath == "" {
+			return releaseConfig{}, errors.New("-receipt requires -trust-root with -verify")
+		}
 		return cfg, nil
+	}
+	if cfg.SignDir != "" {
+		if cfg.TrustRootPath != "" || cfg.ReceiptPath != "" {
+			return releaseConfig{}, errors.New("-trust-root and -receipt are only valid with -verify")
+		}
+		if cfg.SigningKeyFile == "" || cfg.SignerKind == "" || cfg.SignerID == "" {
+			return releaseConfig{}, errors.New("-sign requires -signing-key-file, -signer-kind, and -signer-id")
+		}
+		if !validReleaseSignerKind(cfg.SignerKind) {
+			return releaseConfig{}, errors.New("-signer-kind must be keyless or organization")
+		}
+		if cfg.SignerKind == signerKindKeyless && cfg.SignerIssuer == "" {
+			return releaseConfig{}, errors.New("-signer-issuer is required for a keyless signer")
+		}
+		return cfg, nil
+	}
+	if cfg.TrustRootPath != "" || cfg.ReceiptPath != "" {
+		return releaseConfig{}, errors.New("-trust-root and -receipt require -verify")
 	}
 	if cfg.Reproducible {
 		if cfg.Version == "" || cfg.Tag == "" || cfg.OutDir == "" {

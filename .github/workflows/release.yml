@@ -1,0 +1,142 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      GOTOOLCHAIN: local
+      PROVRIGHT_DAFNY_HOME: ${{ github.workspace }}/dafny
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.27.5"
+          cache: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.415"
+      - name: Download and verify Dafny 4.11.0
+        run: |
+          set -eu
+          archive=dafny-4.11.0-x64-ubuntu-22.04.zip
+          curl -fsSL -o "$archive" "https://github.com/dafny-lang/dafny/releases/download/v4.11.0/$archive"
+          echo "a46a9ff7cdd720f7955854c78e95df13f4cfe6b80691b05f8654fe19e8267179  $archive" | sha256sum -c -
+          unzip -q "$archive"
+      - name: Build FormalGateFacts plugin
+        run: dotnet build plugin/FormalGateFacts.csproj -c Release --nologo -v quiet -p:DafnyHome="$(readlink -f "$PWD/dafny")" -o .build/provright-plugin
+      - name: Run unit tests
+        run: go test ./... -count=1
+      - name: Run govulncheck
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
+      - name: Run live 119-case conformance
+        run: PROVRIGHT_DAFNY="$PWD/dafny/dafny" PROVRIGHT_PLUGIN="$PWD/.build/provright-plugin/FormalGateFacts.dll" PROVRIGHT_UPDATE=0 go test ./internal/gate -run '^TestCorpusLiveDafny$' -count=1
+      - name: Run live CLI and runner tests
+        run: PROVRIGHT_DAFNY="$PWD/dafny/dafny" PROVRIGHT_PLUGIN="$PWD/.build/provright-plugin/FormalGateFacts.dll" PROVRIGHT_UPDATE=0 go test ./cmd/provright ./cmd/provright-corpus -count=1
+
+  build:
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    env:
+      GOTOOLCHAIN: local
+      PROVRIGHT_DAFNY_HOME: ${{ github.workspace }}/dafny
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.27.5"
+          cache: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.415"
+      - name: Download and verify Dafny 4.11.0
+        run: |
+          set -eu
+          archive=dafny-4.11.0-x64-ubuntu-22.04.zip
+          curl -fsSL -o "$archive" "https://github.com/dafny-lang/dafny/releases/download/v4.11.0/$archive"
+          echo "a46a9ff7cdd720f7955854c78e95df13f4cfe6b80691b05f8654fe19e8267179  $archive" | sha256sum -c -
+          unzip -q "$archive"
+      - name: Build reproducible release bundle
+        run: |
+          set -eu
+          go run ./cmd/releasebundle \
+            -reproducible \
+            -version 0.3.0 -tag "${GITHUB_REF_NAME}" \
+            -out dist \
+            -plugin-source plugin \
+            -source-date-epoch 1704067200 \
+            -report .build/reproducibility-report.json > /dev/null
+          go run ./cmd/releasebundle -verify dist
+      - name: Upload unsigned release
+        uses: actions/upload-artifact@v4
+        with:
+          name: provright-release
+          path: dist
+          if-no-files-found: error
+
+  sign:
+    needs: build
+    if: github.ref_type == 'tag' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    environment: release-signing
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.27.5"
+          cache: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: provright-release
+          path: dist
+      - name: Verify downloaded release before signing
+        run: go run ./cmd/releasebundle -verify dist
+      - name: Write protected signing key
+        env:
+          PROVRIGHT_RELEASE_SIGNING_KEY: ${{ secrets.PROVRIGHT_RELEASE_SIGNING_KEY }}
+        run: |
+          set -eu
+          umask 077
+          printf '%s\n' "$PROVRIGHT_RELEASE_SIGNING_KEY" > "$RUNNER_TEMP/provright-signing-key"
+      - name: Sign release manifest
+        env:
+          PROVRIGHT_SIGNER_ID: ${{ vars.PROVRIGHT_RELEASE_SIGNER_ID }}
+        run: |
+          set -eu
+          go run ./cmd/releasebundle \
+            -sign dist \
+            -signing-key-file "$RUNNER_TEMP/provright-signing-key" \
+            -signer-kind organization \
+            -signer-id "$PROVRIGHT_SIGNER_ID"
+          rm -f "$RUNNER_TEMP/provright-signing-key"
+      - name: Upload signed release
+        uses: actions/upload-artifact@v4
+        with:
+          name: provright-signed-release
+          path: dist
+          if-no-files-found: error

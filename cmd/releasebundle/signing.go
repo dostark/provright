@@ -1,0 +1,401 @@
+package main
+
+import (
+	"crypto/ed25519"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/url"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+
+	releaseprototype "github.com/dostark/provright/internal/releaseprototype"
+)
+
+const (
+	releaseReceiptSchemaVersion = 1
+	signerKindKeyless           = "keyless"
+	signerKindOrganization      = "organization"
+)
+
+type releaseReceiptSigner struct {
+	Kind   releaseprototype.SignerKind `json:"kind"`
+	ID     string                      `json:"id"`
+	Issuer string                      `json:"issuer,omitempty"`
+}
+
+type releaseReceipt struct {
+	SchemaVersion   int                  `json:"schema_version"`
+	Verified        bool                 `json:"verified"`
+	Version         string               `json:"version"`
+	Tag             string               `json:"tag"`
+	TagCommit       string               `json:"tag_commit"`
+	DafnyVersion    string               `json:"dafny_version"`
+	SourceDateEpoch int64                `json:"source_date_epoch"`
+	SourceRevision  string               `json:"source_revision"`
+	ReleaseURL      string               `json:"release_url"`
+	ChecksumsAsset  string               `json:"checksums_asset"`
+	ChecksumsSHA256 string               `json:"checksums_sha256"`
+	SHA256SUMSAsset string               `json:"sha256sums_asset"`
+	SHA256SUMSHA256 string               `json:"sha256sums_sha256"`
+	SBOM            fileInfo             `json:"sbom"`
+	Provenance      fileInfo             `json:"provenance"`
+	Manifest        fileInfo             `json:"manifest"`
+	Signature       fileInfo             `json:"signature"`
+	Signer          releaseReceiptSigner `json:"signer"`
+	TrustRootSHA256 string               `json:"trust_root_sha256"`
+	Artifacts       []artifactDigest     `json:"artifacts"`
+}
+
+func manifestFileName(version string) string {
+	return fmt.Sprintf("provright-%s-release-manifest.json", version)
+}
+
+func signatureFileName(version string) string {
+	return fmt.Sprintf("provright-%s-signature.json", version)
+}
+
+func validReleaseSignerKind(kind string) bool {
+	return kind == signerKindKeyless || kind == signerKindOrganization
+}
+
+func signReleaseFromConfig(cfg releaseConfig) error {
+	privateKey, err := loadSigningKeyFile(cfg.SigningKeyFile)
+	if err != nil {
+		return err
+	}
+	signer := releaseprototype.Signer{
+		Kind:   releaseprototype.SignerKind(cfg.SignerKind),
+		ID:     cfg.SignerID,
+		Issuer: cfg.SignerIssuer,
+	}
+	return signReleaseDir(cfg.SignDir, signer, privateKey)
+}
+
+func signReleaseDir(dir string, signer releaseprototype.Signer, privateKey ed25519.PrivateKey) error {
+	if err := verifyRelease(dir); err != nil {
+		return fmt.Errorf("verify release before signing: %w", err)
+	}
+	checksumsData, err := readReleaseFile(dir, "checksums.json")
+	if err != nil {
+		return err
+	}
+	checksums, err := decodeChecksums(checksumsData)
+	if err != nil {
+		return err
+	}
+	sumsData, err := readReleaseFile(dir, "SHA256SUMS")
+	if err != nil {
+		return err
+	}
+	manifest := releaseprototype.ReleaseManifest{
+		SchemaVersion:   releaseprototype.ManifestSchemaVersion,
+		Version:         checksums.Version,
+		Tag:             checksums.Tag,
+		TagCommit:       checksums.SourceRevision,
+		DafnyVersion:    checksums.DafnyVersion,
+		SourceDateEpoch: checksums.SourceDateEpoch,
+		ChecksumsSHA256: hashBytes(checksumsData),
+		SHA256SUMSHA256: hashBytes(sumsData),
+		Attestations:    []string{"provenance", "sbom"},
+		Artifacts:       releaseManifestArtifacts(checksums),
+		Signer:          signer,
+	}
+	canonical, err := releaseprototype.CanonicalManifest(manifest)
+	if err != nil {
+		return fmt.Errorf("canonicalize release manifest: %w", err)
+	}
+	bundle, err := releaseprototype.SignManifest(manifest, privateKey)
+	if err != nil {
+		return fmt.Errorf("sign release manifest: %w", err)
+	}
+	bundleData, err := json.MarshalIndent(bundle, "", "  ")
+	if err != nil {
+		return fmt.Errorf("encode release signature bundle: %w", err)
+	}
+	bundleData = append(bundleData, '\n')
+	if err := writeReleaseOutputFile(dir, manifestFileName(checksums.Version), canonical); err != nil {
+		return err
+	}
+	return writeReleaseOutputFile(dir, signatureFileName(checksums.Version), bundleData)
+}
+
+func releaseManifestArtifacts(checksums Checksums) []releaseprototype.Artifact {
+	artifacts := make([]releaseprototype.Artifact, 0, len(supportedHosts)+4)
+	for _, host := range sortedTargetHosts() {
+		asset := checksums.Assets[host]
+		artifacts = append(artifacts, releaseprototype.Artifact{Name: asset.Archive, SHA256: asset.SHA256})
+	}
+	artifacts = append(artifacts,
+		releaseprototype.Artifact{Name: checksums.Plugin.Archive, SHA256: checksums.Plugin.SHA256},
+		releaseprototype.Artifact{Name: checksums.Corpus.Archive, SHA256: checksums.Corpus.SHA256},
+		releaseprototype.Artifact{Name: checksums.SBOM.File, SHA256: checksums.SBOM.SHA256},
+		releaseprototype.Artifact{Name: checksums.Provenance.File, SHA256: checksums.Provenance.SHA256},
+	)
+	slices.SortFunc(artifacts, func(a, b releaseprototype.Artifact) int {
+		return strings.Compare(a.Name, b.Name)
+	})
+	return artifacts
+}
+
+func writeReleaseOutputFile(dir, name string, data []byte) error {
+	path := filepath.Join(dir, name)
+	info, err := os.Lstat(path)
+	if err == nil {
+		if !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 {
+			return fmt.Errorf("release output %s must be a regular non-symlink file", name)
+		}
+	} else if !os.IsNotExist(err) {
+		return fmt.Errorf("stat release output %s: %w", name, err)
+	}
+	if err := os.WriteFile(path, data, archiveMode); err != nil {
+		return fmt.Errorf("write %s: %w", name, err)
+	}
+	return nil
+}
+
+func loadSigningKeyFile(path string) (ed25519.PrivateKey, error) {
+	data, err := readRegularFile(path, "signing key file")
+	if err != nil {
+		return nil, err
+	}
+	decoded, err := base64.StdEncoding.DecodeString(strings.TrimSpace(string(data)))
+	if err != nil {
+		return nil, fmt.Errorf("decode signing key file: %w", err)
+	}
+	if len(decoded) != ed25519.SeedSize {
+		return nil, fmt.Errorf("signing key seed must be %d bytes, got %d", ed25519.SeedSize, len(decoded))
+	}
+	return ed25519.NewKeyFromSeed(decoded), nil
+}
+
+func readRegularFile(path, label string) ([]byte, error) {
+	info, err := os.Lstat(path)
+	if err != nil {
+		return nil, fmt.Errorf("stat %s: %w", label, err)
+	}
+	if !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 {
+		return nil, fmt.Errorf("%s must be a regular non-symlink file", label)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("read %s: %w", label, err)
+	}
+	return data, nil
+}
+
+func loadTrustRoot(path string) (releaseprototype.TrustRoot, []byte, error) {
+	data, err := readRegularFile(path, "trust root")
+	if err != nil {
+		return releaseprototype.TrustRoot{}, nil, err
+	}
+	var root releaseprototype.TrustRoot
+	if err := decodeStrictJSON(data, &root, "trust root"); err != nil {
+		return releaseprototype.TrustRoot{}, nil, err
+	}
+	if err := validateTrustRoot(root); err != nil {
+		return releaseprototype.TrustRoot{}, nil, fmt.Errorf("invalid trust root: %w", err)
+	}
+	return root, data, nil
+}
+
+func validateTrustRoot(root releaseprototype.TrustRoot) error {
+	if root.SchemaVersion != releaseprototype.TrustRootSchemaVersion {
+		return fmt.Errorf("unsupported trust root schema version %d", root.SchemaVersion)
+	}
+	if root.MinimumReleaseSchemaVersion < releaseprototype.ManifestSchemaVersion {
+		return fmt.Errorf("trust root minimum_release_schema_version %d is below manifest schema %d",
+			root.MinimumReleaseSchemaVersion, releaseprototype.ManifestSchemaVersion)
+	}
+	if root.Keyless == nil || root.OrganizationKeys == nil || root.RevokedKeys == nil {
+		return errors.New("trust root must explicitly list keyless, organization_keys, and revoked_keys arrays")
+	}
+	if len(root.RequiredAttestations) == 0 {
+		return errors.New("trust root must require at least one attestation")
+	}
+	for _, required := range root.RequiredAttestations {
+		if required != "sbom" && required != "provenance" {
+			return fmt.Errorf("trust root requires unsupported attestation %q", required)
+		}
+	}
+	if len(root.Keyless) == 0 && len(root.OrganizationKeys) == 0 {
+		return errors.New("trust root must name at least one keyless identity or organization key")
+	}
+	for _, identity := range root.Keyless {
+		if identity.ID == "" || identity.Issuer == "" || len(identity.PublicKey) != ed25519.PublicKeySize {
+			return fmt.Errorf("trust root has invalid keyless identity %q", identity.ID)
+		}
+	}
+	for _, key := range root.OrganizationKeys {
+		if key.ID == "" || len(key.PublicKey) != ed25519.PublicKeySize {
+			return fmt.Errorf("trust root has invalid organization key %q", key.ID)
+		}
+	}
+	for _, revoked := range root.RevokedKeys {
+		if revoked == "" {
+			return errors.New("trust root has an empty revoked key id")
+		}
+	}
+	return nil
+}
+
+func verifySignedRelease(dir, trustRootPath string) (releaseReceipt, error) {
+	if err := verifyRelease(dir); err != nil {
+		return releaseReceipt{}, fmt.Errorf("verify release: %w", err)
+	}
+	checksumsData, err := readReleaseFile(dir, "checksums.json")
+	if err != nil {
+		return releaseReceipt{}, err
+	}
+	checksums, err := decodeChecksums(checksumsData)
+	if err != nil {
+		return releaseReceipt{}, err
+	}
+	sumsData, err := readReleaseFile(dir, "SHA256SUMS")
+	if err != nil {
+		return releaseReceipt{}, err
+	}
+	manifestName := manifestFileName(checksums.Version)
+	manifestData, err := readReleaseFile(dir, manifestName)
+	if err != nil {
+		return releaseReceipt{}, err
+	}
+	var manifest releaseprototype.ReleaseManifest
+	if err := decodeStrictJSON(manifestData, &manifest, "release manifest"); err != nil {
+		return releaseReceipt{}, err
+	}
+	signatureName := signatureFileName(checksums.Version)
+	signatureData, err := readReleaseFile(dir, signatureName)
+	if err != nil {
+		return releaseReceipt{}, err
+	}
+	var bundle releaseprototype.SignatureBundle
+	if err := decodeStrictJSON(signatureData, &bundle, "release signature bundle"); err != nil {
+		return releaseReceipt{}, err
+	}
+	root, rootData, err := loadTrustRoot(trustRootPath)
+	if err != nil {
+		return releaseReceipt{}, err
+	}
+	if err := verifyManifestBinding(manifest, checksums, checksumsData, sumsData); err != nil {
+		return releaseReceipt{}, err
+	}
+	if err := releaseprototype.Verify(manifest, &root, bundle); err != nil {
+		return releaseReceipt{}, err
+	}
+	sortedArtifacts := slices.Clone(manifest.Artifacts)
+	slices.SortFunc(sortedArtifacts, func(a, b releaseprototype.Artifact) int {
+		if cmp := strings.Compare(a.Name, b.Name); cmp != 0 {
+			return cmp
+		}
+		return strings.Compare(a.SHA256, b.SHA256)
+	})
+	artifacts := make([]artifactDigest, 0, len(sortedArtifacts))
+	for _, artifact := range sortedArtifacts {
+		artifacts = append(artifacts, artifactDigest{Name: artifact.Name, SHA256: artifact.SHA256})
+	}
+	receipt := releaseReceipt{
+		SchemaVersion:   releaseReceiptSchemaVersion,
+		Verified:        true,
+		Version:         checksums.Version,
+		Tag:             checksums.Tag,
+		TagCommit:       manifest.TagCommit,
+		DafnyVersion:    checksums.DafnyVersion,
+		SourceDateEpoch: checksums.SourceDateEpoch,
+		SourceRevision:  checksums.SourceRevision,
+		ReleaseURL:      "https://github.com/dostark/provright/releases/tag/" + url.PathEscape(checksums.Tag),
+		ChecksumsAsset:  "checksums.json",
+		ChecksumsSHA256: hashBytes(checksumsData),
+		SHA256SUMSAsset: "SHA256SUMS",
+		SHA256SUMSHA256: hashBytes(sumsData),
+		SBOM:            checksums.SBOM,
+		Provenance:      checksums.Provenance,
+		Manifest:        fileInfo{File: manifestName, SHA256: hashBytes(manifestData)},
+		Signature:       fileInfo{File: signatureName, SHA256: hashBytes(signatureData)},
+		Signer: releaseReceiptSigner{
+			Kind:   manifest.Signer.Kind,
+			ID:     manifest.Signer.ID,
+			Issuer: manifest.Signer.Issuer,
+		},
+		TrustRootSHA256: hashBytes(rootData),
+		Artifacts:       artifacts,
+	}
+	return receipt, nil
+}
+
+func verifyManifestBinding(manifest releaseprototype.ReleaseManifest, checksums Checksums, checksumsData, sumsData []byte) error {
+	if manifest.Version != checksums.Version {
+		return fmt.Errorf("release manifest version %q does not match release version %q", manifest.Version, checksums.Version)
+	}
+	if manifest.Tag != checksums.Tag {
+		return fmt.Errorf("release manifest tag %q does not match release tag %q", manifest.Tag, checksums.Tag)
+	}
+	if manifest.TagCommit != checksums.SourceRevision {
+		return fmt.Errorf("release manifest tag_commit %q does not match release source_revision %q",
+			manifest.TagCommit, checksums.SourceRevision)
+	}
+	if manifest.DafnyVersion != checksums.DafnyVersion {
+		return fmt.Errorf("release manifest dafny_version %q does not match release dafny_version %q",
+			manifest.DafnyVersion, checksums.DafnyVersion)
+	}
+	if manifest.SourceDateEpoch != checksums.SourceDateEpoch {
+		return fmt.Errorf("release manifest source_date_epoch %d does not match release source_date_epoch %d",
+			manifest.SourceDateEpoch, checksums.SourceDateEpoch)
+	}
+	if manifest.ChecksumsSHA256 != hashBytes(checksumsData) {
+		return errors.New("release manifest checksums_sha256 does not match checksums.json")
+	}
+	if manifest.SHA256SUMSHA256 != hashBytes(sumsData) {
+		return errors.New("release manifest sha256sums_sha256 does not match SHA256SUMS")
+	}
+	if !slices.Contains(manifest.Attestations, "sbom") || !slices.Contains(manifest.Attestations, "provenance") {
+		return errors.New("release manifest is missing required SBOM or provenance attestation")
+	}
+	expected := releaseManifestArtifacts(checksums)
+	actual := slices.Clone(manifest.Artifacts)
+	slices.SortFunc(actual, func(a, b releaseprototype.Artifact) int {
+		if cmp := strings.Compare(a.Name, b.Name); cmp != 0 {
+			return cmp
+		}
+		return strings.Compare(a.SHA256, b.SHA256)
+	})
+	if len(actual) != len(expected) {
+		return fmt.Errorf("release manifest has %d artifacts, want %d", len(actual), len(expected))
+	}
+	for i := range expected {
+		if actual[i].Name != expected[i].Name {
+			return fmt.Errorf("release manifest artifact %d name = %q, want %q", i, actual[i].Name, expected[i].Name)
+		}
+		if actual[i].SHA256 != expected[i].SHA256 {
+			return fmt.Errorf("release manifest artifact %s digest = %q, want %q",
+				actual[i].Name, actual[i].SHA256, expected[i].SHA256)
+		}
+	}
+	return nil
+}
+
+func writeReceiptFile(path string, receipt releaseReceipt) error {
+	data, err := json.MarshalIndent(receipt, "", "  ")
+	if err != nil {
+		return fmt.Errorf("encode release receipt: %w", err)
+	}
+	data = append(data, '\n')
+	if err := os.MkdirAll(filepath.Dir(path), dirMode); err != nil {
+		return fmt.Errorf("create receipt directory: %w", err)
+	}
+	info, err := os.Lstat(path)
+	if err == nil {
+		if !info.Mode().IsRegular() || info.Mode()&os.ModeSymlink != 0 {
+			return errors.New("release receipt path must be a regular non-symlink file")
+		}
+	} else if !os.IsNotExist(err) {
+		return fmt.Errorf("stat release receipt: %w", err)
+	}
+	if err := os.WriteFile(path, data, archiveMode); err != nil {
+		return fmt.Errorf("write release receipt: %w", err)
+	}
+	return nil
+}

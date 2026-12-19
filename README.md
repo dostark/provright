@@ -105,6 +105,7 @@ selected, while folder, resolution, version, and module-role prerequisites still
 - `internal/facts/` — fact schema package skeleton.
 - `internal/gate/` — extracted gate rule engine and Dafny runner baseline.
 - `plugin/` — .NET 8 `FormalGateFacts` fact extractor plugin source.
+- `docs/` — dependency and release tooling notes.
 
 ## Build and test
 
@@ -308,6 +309,13 @@ Release assets and root layouts:
   binding the source revision, pinned builder identity, build parameters and toolchains, and
   subject digests for every archive and the SBOM. SBOM and provenance stay outside component
   archives.
+- `provright-<version>-release-manifest.json`: canonical manifest written by `-sign`; binds
+  `version`, `tag`, `tag_commit`, `dafny_version`, `source_date_epoch`, `checksums_sha256`,
+  `sha256sums_sha256`, sorted artifact digests for every archive, SBOM, and provenance, required
+  attestations, and the signer identity.
+- `provright-<version>-signature.json`: detached Ed25519 signature bundle over the canonical
+  manifest. Signing adds only manifest and signature files and does not change base archive,
+  SBOM, provenance, or checksum digests.
 - `checksums.json`: the deterministic lock-input manifest with fields `version`, `tag`,
   `dafny_version`, `source_date_epoch`, `source_revision`, host `assets` (`archive`, `sha256`,
   `binaries`), `plugin` (`archive`, `sha256`, `dll`, `dll_sha256`), `corpus` (`archive`,
@@ -324,6 +332,43 @@ directory:
 go run ./cmd/releasebundle -verify dist
 ```
 
+Sign a verified release directory after reproducibility and attestation checks pass. The signing
+key file contains a base64-encoded 32-byte Ed25519 seed, must be a regular non-symlink file, and
+must never be committed or copied into a release directory:
+
+```bash
+go run ./cmd/releasebundle -sign dist \
+  -signing-key-file /path/to/signing-key \
+  -signer-kind keyless \
+  -signer-id "workflow:release:repo:dostark/provright" \
+  -signer-issuer "https://token.actions.githubusercontent.com"
+```
+
+Use `-signer-kind organization -signer-id <id>` without `-signer-issuer` for the organization
+key fallback. `-sign` verifies the release directory before writing the manifest and signature.
+
+Verify a signed release offline with an explicit hybrid trust-root file:
+
+```bash
+go run ./cmd/releasebundle -verify dist \
+  -trust-root trust-root.json \
+  -receipt release-receipt.json
+```
+
+The trust-root file is versioned JSON with explicit arrays for accepted `keyless` identities
+(`id`, `issuer`, base64 `public_key`), accepted `organization_keys` (`id`, base64 `public_key`),
+`required_attestations`, and `revoked_keys`. It also carries `schema_version`,
+`minimum_release_schema_version`, and may contain both keyless identities and organization keys.
+Missing, empty, malformed, or unrecognized trust-root fields fail closed, as do an untrusted
+identity or issuer, a revoked key, a tampered artifact, or a manifest/signature mismatch. Offline
+verification does not use the network.
+
+`-receipt <path>` writes a deterministic JSON verification receipt with `schema_version`,
+`verified`, `version`, `tag`, `tag_commit`, `dafny_version`, `source_date_epoch`,
+`source_revision`, `release_url`, `checksums_asset`, `checksums_sha256`, `sha256sums_asset`,
+`sha256sums_sha256`, `sbom`, `provenance`, `manifest`, `signature`, `signer`,
+`trust_root_sha256`, and `artifacts`.
+
 CI runs on every push and pull request with pinned Go `1.27.5`, .NET `8.0.415` (runtime
 `8.0.21`), Dafny `4.11.0` (verified archive SHA-256
 `a46a9ff7cdd720f7955854c78e95df13f4cfe6b80691b05f8654fe19e8267179`), `goimports@v0.53.0`,
@@ -332,14 +377,16 @@ conformance, and live reference-gate CLI and black-box runner tests with `PROVRI
 `PROVRIGHT_PLUGIN`, and `PROVRIGHT_UPDATE=0`, then builds the release bundle with epoch
 `1704067200`, rebuilds it reproducibly from source, verifies the outputs match, and verifies
 both directories with `releasebundle -verify` (including SBOM and provenance binding) and
-`sha256sum -c SHA256SUMS`.
+`sha256sum -c SHA256SUMS`. The separate release workflow keeps test, reproducible build, and
+signing jobs distinct: only the tag-only signing job uses the protected `release-signing`
+environment and signing secret; pull-request jobs never receive signing credentials. Pinned
+dependencies and rejected tooling alternatives are listed in [Dependencies](docs/dependencies.md).
 
-Publication uses the CI-green release commit tagged `v0.1.0`. Upload the CLI archives, plugin
-archive, corpus archive, SBOM, provenance, `SHA256SUMS`, and `checksums.json`, then re-download
-the published assets and rerun both verification commands. A release receipt records `version`,
-`tag`, `tag_commit`, `release_url`, `dafny_version`, `source_date_epoch`, `source_revision`,
-`checksums_asset`, `checksums_sha256`, `sha256sums_asset`, `sha256sums_sha256`, `sbom`,
-`provenance`, `assets`, `plugin`, and `corpus` copied from `checksums.json`.
+Publication uses a CI-green release commit tagged for a new version. Upload the CLI archives,
+plugin archive, corpus archive, SBOM, provenance, `provright-<version>-release-manifest.json`,
+`provright-<version>-signature.json`, `SHA256SUMS`, and `checksums.json`, then re-download the
+published assets and rerun signed offline verification and `sha256sum -c SHA256SUMS`. Keep old
+release assets and receipts unchanged and readable.
 
 ## Corpus
 
