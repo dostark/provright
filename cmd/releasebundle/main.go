@@ -57,6 +57,26 @@ type releaseConfig struct {
 	CorpusDir       string
 	ModuleRoot      string
 	VerifyDir       string
+	Reproducible    bool
+	PluginSource    string
+	DafnyHome       string
+	ReportPath      string
+	SourceRevision  string
+}
+
+func (cfg releaseConfig) reproducibleConfig() reproducibleConfig {
+	return reproducibleConfig{
+		Version:         cfg.Version,
+		Tag:             cfg.Tag,
+		OutDir:          cfg.OutDir,
+		SourceDateEpoch: cfg.SourceDateEpoch,
+		CorpusDir:       cfg.CorpusDir,
+		ModuleRoot:      cfg.ModuleRoot,
+		PluginSource:    cfg.PluginSource,
+		DafnyHome:       cfg.DafnyHome,
+		ReportPath:      cfg.ReportPath,
+		SourceRevision:  cfg.SourceRevision,
+	}
 }
 
 type assetInfo struct {
@@ -107,6 +127,13 @@ func Run(args []string, stdout, stderr io.Writer) int {
 		_, _ = fmt.Fprintf(stdout, "release verification ok: %s\n", cfg.VerifyDir)
 		return 0
 	}
+	if cfg.Reproducible {
+		if err := runReproducibleBuild(cfg.reproducibleConfig(), stdout, buildCleanPlugin); err != nil {
+			_, _ = fmt.Fprintln(stderr, commandName+":", err)
+			return 1
+		}
+		return 0
+	}
 	if err := buildRelease(cfg); err != nil {
 		_, _ = fmt.Fprintln(stderr, commandName+":", err)
 		return 1
@@ -128,6 +155,11 @@ func parseArgs(args []string) (releaseConfig, error) {
 	}
 	flags.Int64Var(&cfg.SourceDateEpoch, "source-date-epoch", defaultEpoch, "deterministic timestamp for archive entries")
 	flags.StringVar(&cfg.VerifyDir, "verify", "", "verify a release output directory")
+	flags.BoolVar(&cfg.Reproducible, "reproducible", false, "clean rebuild twice from source and require identical outputs")
+	flags.StringVar(&cfg.PluginSource, "plugin-source", "", "plugin source directory for reproducible builds")
+	flags.StringVar(&cfg.DafnyHome, "dafny-home", "", "Dafny 4.11.0 home used to build the plugin in reproducible mode")
+	flags.StringVar(&cfg.ReportPath, "report", "", "path for the deterministic reproducibility report")
+	flags.StringVar(&cfg.SourceRevision, "source-revision", "", "source revision recorded in the reproducibility report")
 	if err := flags.Parse(args); err != nil {
 		return releaseConfig{}, err
 	}
@@ -135,6 +167,18 @@ func parseArgs(args []string) (releaseConfig, error) {
 		return releaseConfig{}, fmt.Errorf("unexpected positional arguments: %v", flags.Args())
 	}
 	if cfg.VerifyDir != "" {
+		return cfg, nil
+	}
+	if cfg.Reproducible {
+		if cfg.Version == "" || cfg.Tag == "" || cfg.OutDir == "" {
+			return releaseConfig{}, errors.New("-version, -tag, and -out are required with -reproducible")
+		}
+		if cfg.SourceDateEpoch < 0 {
+			return releaseConfig{}, errors.New("-source-date-epoch must not be negative")
+		}
+		if cfg.PluginDLL != "" {
+			return releaseConfig{}, errors.New("-plugin-dll cannot be combined with -reproducible")
+		}
 		return cfg, nil
 	}
 	if cfg.Version == "" || cfg.Tag == "" || cfg.OutDir == "" || cfg.PluginDLL == "" {
@@ -324,7 +368,7 @@ func buildRelease(cfg releaseConfig) error {
 }
 
 func buildBinary(moduleRoot string, target buildTarget, command, outPath, version string) error {
-	ldflags := "-X github.com/dostark/provright/internal/gate.toolVersion=" + version
+	ldflags := releaseLdflags(version)
 	args := []string{"build", "-trimpath", "-buildvcs=false", "-ldflags", ldflags, "-o", outPath, "./cmd/" + command}
 	cmd := exec.Command("go", args...)
 	cmd.Dir = moduleRoot

@@ -113,12 +113,16 @@ go mod tidy -diff
 go test ./...
 ```
 
-Build the fact extractor plugin against the pinned Dafny 4.11.0 installation:
+Build the fact extractor plugin against the pinned .NET SDK `8.0.415` (.NET runtime `8.0.21`)
+and Dafny `4.11.0` installation:
 
 ```bash
 dotnet build plugin/FormalGateFacts.csproj -c Release \
   -p:DafnyHome="$HOME/.local/dafny/current" -o .build/provright-plugin
 ```
+
+The plugin project uses deterministic compilation, path normalization, and no debug symbols so
+the same source and pinned toolchain produce the same DLL digest.
 
 ## Reference gate
 
@@ -259,6 +263,28 @@ Tarballs use sorted entries, zero uid/gid, mtime `<source-date-epoch>`, fixed mo
 gzip header. Outputs are staged and only moved into `-out` after all artifacts and checksums are
 complete; failures leave the output directory without partial archives or `checksums.json`.
 
+Prove reproducibility from source with `-reproducible`. The command rebuilds the plugin and
+release bundle twice in clean temporary directories, requires identical archive and binary
+digests, writes the release outputs to `-out`, and emits a deterministic JSON report to stdout
+and optionally to `-report`:
+
+```bash
+go run ./cmd/releasebundle \
+  -reproducible -version 0.1.0 -tag v0.1.0 -out dist \
+  -plugin-source plugin \
+  -dafny-home "$HOME/.local/dafny/current" \
+  -source-date-epoch 1704067200 \
+  -report .build/reproducibility-report.json
+```
+
+`-reproducible` requires Go `1.27.5` via `go.mod`, `.NET` SDK `8.0.415`, `.NET` runtime `8.0.21`,
+and the pinned Dafny `4.11.0` assemblies `DafnyCore.dll`, `Boogie.Core.dll`, and
+`Boogie.BaseTypes.dll` by SHA-256. It cannot be combined with `-plugin-dll`. The report records
+`version`, `tag`, `source_revision`, `source_date_epoch`, `go_version`, `go_build_flags`,
+`target_hosts`, `.NET` SDK/runtime versions, Dafny assembly digests, the plugin DLL digest, every
+release output digest, and every extracted binary digest. A changed build input or differing
+digest fails with exit code `1` and leaves `-out` without partial outputs.
+
 Release assets and root layouts:
 
 - `provright-<version>-<os>-<arch>.tar.gz`: regular files `provright` and `provright-corpus`
@@ -281,14 +307,14 @@ temporary directory, recomparing archive and extracted binary/DLL hashes against
 go run ./cmd/releasebundle -verify dist
 ```
 
-CI runs on every push and pull request with pinned Go `1.27.5`, .NET `8.0.x`, Dafny
-`4.11.0` (verified archive SHA-256
+CI runs on every push and pull request with pinned Go `1.27.5`, .NET `8.0.415` (runtime
+`8.0.21`), Dafny `4.11.0` (verified archive SHA-256
 `a46a9ff7cdd720f7955854c78e95df13f4cfe6b80691b05f8654fe19e8267179`), `goimports@v0.53.0`,
 and `govulncheck@v1.10.0`. It runs offline unit tests, vulnerability scanning, live 119-case
 conformance, and live reference-gate CLI and black-box runner tests with `PROVRIGHT_DAFNY`,
 `PROVRIGHT_PLUGIN`, and `PROVRIGHT_UPDATE=0`, then builds the release bundle with epoch
-`1704067200` and verifies it with both `sha256sum -c SHA256SUMS` and
-`releasebundle -verify dist`.
+`1704067200`, rebuilds it reproducibly from source, verifies the outputs match, and verifies
+both directories with `releasebundle -verify` and `sha256sum -c SHA256SUMS`.
 
 Publication uses the CI-green release commit tagged `v0.1.0`. Upload the CLI archives, plugin
 archive, corpus archive, `SHA256SUMS`, and `checksums.json`, then re-download the published

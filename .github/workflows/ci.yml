@@ -20,7 +20,7 @@ jobs:
           cache: false
       - uses: actions/setup-dotnet@v4
         with:
-          dotnet-version: "8.0.x"
+          dotnet-version: "8.0.415"
       - name: Download and verify Dafny 4.11.0
         run: |
           set -eu
@@ -45,6 +45,18 @@ jobs:
         run: PROVRIGHT_DAFNY="$PWD/dafny/dafny" PROVRIGHT_PLUGIN="$PWD/.build/provright-plugin/FormalGateFacts.dll" PROVRIGHT_UPDATE=0 go test ./cmd/provright ./cmd/provright-corpus -count=1
       - name: Build release bundle
         run: go run ./cmd/releasebundle -version 0.1.0 -tag v0.1.0 -out dist -plugin-dll "$PWD/.build/provright-plugin/FormalGateFacts.dll" -source-date-epoch 1704067200
+      - name: Verify reproducible release build
+        run: |
+          set -eu
+          export PROVRIGHT_DAFNY_HOME="$(dirname "$(readlink -f "$PWD/dafny/dafny")")"
+          go run ./cmd/releasebundle \
+            -reproducible \
+            -version 0.1.0 -tag v0.1.0 -out dist-reproducible \
+            -plugin-source plugin \
+            -source-date-epoch 1704067200 \
+            -report .build/reproducibility-report.json > /dev/null
+          diff -r dist dist-reproducible
+          go run ./cmd/releasebundle -verify dist-reproducible
       - name: Verify release checksums and archives
         run: |
           set -eu
