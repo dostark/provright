@@ -34,9 +34,17 @@ Release assets are published at <https://github.com/dostark/provright/releases>:
 | `provright-<version>-<os>-<arch>.tar.gz` | the `provright` gate and the `provright-corpus` runner |
 | `provright-plugin-<version>-dafny4.11.0.tar.gz` | the `FormalGateFacts.dll` fact extractor plugin |
 | `provright-corpus-<version>.tar.gz` | the portable corpus |
+| `provright-<version>.spdx.json` | SPDX 2.3 SBOM |
+| `provright-<version>-provenance.json` | SLSA v1 provenance attestation |
+| `provright-<version>-release-manifest.json` | canonical signed release manifest |
+| `provright-<version>-signature.json` | detached Ed25519 manifest signature bundle |
+| `SHA256SUMS` | SHA-256 digest list for archives |
+| `checksums.json` | release lock-input manifest and attestation digests |
 
 The plugin is built against Dafny 4.11.0, and the gate expects that Dafny version. Verify a
-download against `SHA256SUMS` as described in [Release bundles](#release-bundles).
+signed download offline against an explicit trust root as described in
+[Release bundles](#release-bundles). See the [v0.3.0 release notes](docs/releases/v0.3.0.md) for
+the build and verification identity of the current signed release.
 
 ### Run the gate
 
@@ -388,10 +396,13 @@ conformance, and live reference-gate CLI and black-box runner tests with `PROVRI
 `PROVRIGHT_PLUGIN`, and `PROVRIGHT_UPDATE=0`, then builds the release bundle with epoch
 `1704067200`, rebuilds it reproducibly from source, verifies the outputs match, and verifies
 both directories with `releasebundle -verify` (including SBOM and provenance binding) and
-`sha256sum -c SHA256SUMS`. The separate release workflow keeps test, reproducible build, and
-signing jobs distinct: only the tag-only signing job uses the protected `release-signing`
-environment and signing secret; pull-request jobs never receive signing credentials. Pinned
-dependencies and rejected tooling alternatives are listed in [Dependencies](docs/dependencies.md).
+`sha256sum -c SHA256SUMS`. The separate release workflow keeps test, reproducible build,
+signing, and publishing jobs distinct: signing runs only on version tags in the protected
+`release-signing` environment with the signing secret; publishing needs the signed artifact,
+runs offline verification with the configured public trust root in the protected
+`release-publish` environment, and only then creates the GitHub release. Pull-request jobs
+never receive signing credentials. Pinned dependencies and rejected tooling alternatives are
+listed in [Dependencies](docs/dependencies.md).
 
 Publication uses a CI-green release commit tagged for a new version. Upload the CLI archives,
 plugin archive, corpus archive, SBOM, provenance, `provright-<version>-release-manifest.json`,

@@ -4,7 +4,6 @@ on:
   push:
     tags:
       - "v*"
-  workflow_dispatch:
 
 permissions:
   contents: read
@@ -79,9 +78,14 @@ jobs:
       - name: Build reproducible release bundle
         run: |
           set -eu
+          version="${GITHUB_REF_NAME#v}"
+          test -n "$version"
+          case "$version" in
+            *[!0-9A-Za-z.-]*) echo "invalid release version: $version" >&2; exit 1 ;;
+          esac
           go run ./cmd/releasebundle \
             -reproducible \
-            -version 0.3.0 -tag "${GITHUB_REF_NAME}" \
+            -version "$version" -tag "$GITHUB_REF_NAME" \
             -out dist \
             -plugin-source plugin \
             -source-date-epoch 1704067200 \
@@ -116,27 +120,70 @@ jobs:
           path: dist
       - name: Verify downloaded release before signing
         run: go run ./cmd/releasebundle -verify dist
-      - name: Write protected signing key
+      - name: Sign release manifest
         env:
           PROVRIGHT_RELEASE_SIGNING_KEY: ${{ secrets.PROVRIGHT_RELEASE_SIGNING_KEY }}
+          PROVRIGHT_SIGNER_KIND: keyless
+          PROVRIGHT_SIGNER_ID: workflow:release:repo:${{ github.repository }}
+          PROVRIGHT_SIGNER_ISSUER: https://token.actions.githubusercontent.com
         run: |
           set -eu
           umask 077
-          printf '%s\n' "$PROVRIGHT_RELEASE_SIGNING_KEY" > "$RUNNER_TEMP/provright-signing-key"
-      - name: Sign release manifest
-        env:
-          PROVRIGHT_SIGNER_ID: ${{ vars.PROVRIGHT_RELEASE_SIGNER_ID }}
-        run: |
-          set -eu
+          key="$RUNNER_TEMP/provright-signing-key"
+          trap 'rm -f "$RUNNER_TEMP/provright-signing-key"' EXIT
+          printf '%s\n' "$PROVRIGHT_RELEASE_SIGNING_KEY" > "$key"
+          test -s "$key"
           go run ./cmd/releasebundle \
             -sign dist \
-            -signing-key-file "$RUNNER_TEMP/provright-signing-key" \
-            -signer-kind organization \
-            -signer-id "$PROVRIGHT_SIGNER_ID"
-          rm -f "$RUNNER_TEMP/provright-signing-key"
+            -signing-key-file "$key" \
+            -signer-kind "$PROVRIGHT_SIGNER_KIND" \
+            -signer-id "$PROVRIGHT_SIGNER_ID" \
+            -signer-issuer "$PROVRIGHT_SIGNER_ISSUER"
+          rm -f "$key"
       - name: Upload signed release
         uses: actions/upload-artifact@v4
         with:
           name: provright-signed-release
           path: dist
           if-no-files-found: error
+
+  publish:
+    needs: sign
+    if: github.ref_type == 'tag' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    environment: release-publish
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.27.5"
+          cache: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: provright-signed-release
+          path: dist
+      - name: Verify signed release offline before publishing
+        env:
+          PROVRIGHT_TRUST_ROOT: ${{ vars.PROVRIGHT_TRUST_ROOT }}
+        run: |
+          set -eu
+          trust_root="$RUNNER_TEMP/trust-root.json"
+          receipt="$RUNNER_TEMP/release-receipt.json"
+          printf '%s\n' "$PROVRIGHT_TRUST_ROOT" > "$trust_root"
+          go run ./cmd/releasebundle -verify dist -trust-root "$trust_root" -receipt "$receipt"
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          gh release create "${GITHUB_REF_NAME}" \
+            --repo "${GITHUB_REPOSITORY}" \
+            --title "provright ${GITHUB_REF_NAME}" \
+            --notes-file "docs/releases/${GITHUB_REF_NAME}.md" \
+            --verify-tag \
+            dist/* \
+            "$RUNNER_TEMP/release-receipt.json"
