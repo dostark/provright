@@ -62,6 +62,7 @@ type releaseConfig struct {
 	DafnyHome       string
 	ReportPath      string
 	SourceRevision  string
+	BuildMetadata   *releaseMetadata
 }
 
 func (cfg releaseConfig) reproducibleConfig() reproducibleConfig {
@@ -97,15 +98,23 @@ type corpusInfo struct {
 	SHA256  string `json:"sha256"`
 }
 
+type fileInfo struct {
+	File   string `json:"file"`
+	SHA256 string `json:"sha256"`
+}
+
 // Checksums is the deterministic release lock-input manifest.
 type Checksums struct {
 	Version         string               `json:"version"`
 	Tag             string               `json:"tag"`
 	DafnyVersion    string               `json:"dafny_version"`
 	SourceDateEpoch int64                `json:"source_date_epoch"`
+	SourceRevision  string               `json:"source_revision"`
 	Assets          map[string]assetInfo `json:"assets"`
 	Plugin          pluginInfo           `json:"plugin"`
 	Corpus          corpusInfo           `json:"corpus"`
+	SBOM            fileInfo             `json:"sbom"`
+	Provenance      fileInfo             `json:"provenance"`
 }
 
 func main() {
@@ -242,6 +251,10 @@ func buildRelease(cfg releaseConfig) error {
 	if err := corpus.ValidateCorpus(corpusDir); err != nil {
 		return fmt.Errorf("validate corpus: %w", err)
 	}
+	metadata, err := resolveReleaseMetadata(cfg, moduleRoot)
+	if err != nil {
+		return err
+	}
 	pluginInfoStat, err := os.Lstat(cfg.PluginDLL)
 	if err != nil {
 		return fmt.Errorf("stat plugin DLL: %w", err)
@@ -270,6 +283,7 @@ func buildRelease(cfg releaseConfig) error {
 		Tag:             cfg.Tag,
 		DafnyVersion:    releaseDafnyVersion,
 		SourceDateEpoch: cfg.SourceDateEpoch,
+		SourceRevision:  metadata.SourceRevision,
 		Assets:          map[string]assetInfo{},
 	}
 	outputs := []string{}
@@ -343,6 +357,36 @@ func buildRelease(cfg releaseConfig) error {
 	checksums.Corpus = corpusInfo{Archive: corpusArchiveName, SHA256: corpusArchiveHash}
 	outputs = append(outputs, corpusArchiveName)
 
+	sbomName := sbomFileName(cfg.Version)
+	sbomData, err := buildSBOM(checksums, metadata)
+	if err != nil {
+		return err
+	}
+	sbomPath := filepath.Join(staging, sbomName)
+	if err := os.WriteFile(sbomPath, sbomData, archiveMode); err != nil {
+		return fmt.Errorf("write %s: %w", sbomName, err)
+	}
+	sbomDigest, err := hashFile(sbomPath)
+	if err != nil {
+		return err
+	}
+	checksums.SBOM = fileInfo{File: sbomName, SHA256: sbomDigest}
+
+	provenanceName := provenanceFileName(cfg.Version)
+	provenanceData, err := buildProvenance(checksums, metadata, sbomName, sbomDigest)
+	if err != nil {
+		return err
+	}
+	provenancePath := filepath.Join(staging, provenanceName)
+	if err := os.WriteFile(provenancePath, provenanceData, archiveMode); err != nil {
+		return fmt.Errorf("write %s: %w", provenanceName, err)
+	}
+	provenanceDigest, err := hashFile(provenancePath)
+	if err != nil {
+		return err
+	}
+	checksums.Provenance = fileInfo{File: provenanceName, SHA256: provenanceDigest}
+
 	sort.Strings(outputs)
 	var sums bytes.Buffer
 	for _, name := range outputs {
@@ -363,7 +407,7 @@ func buildRelease(cfg releaseConfig) error {
 	if err := os.WriteFile(filepath.Join(staging, "checksums.json"), checksumsData, archiveMode); err != nil {
 		return fmt.Errorf("write checksums.json: %w", err)
 	}
-	outputs = append(outputs, "SHA256SUMS", "checksums.json")
+	outputs = append(outputs, sbomName, provenanceName, "SHA256SUMS", "checksums.json")
 	return moveOutputs(staging, cfg.OutDir, outputs)
 }
 
@@ -581,6 +625,9 @@ func decodeChecksums(data []byte) (Checksums, error) {
 	if checksums.Version == "" || checksums.Tag == "" || checksums.DafnyVersion != releaseDafnyVersion || checksums.SourceDateEpoch < 0 {
 		return checksums, errors.New("checksums.json has invalid release metadata")
 	}
+	if !isGitRevision(checksums.SourceRevision) {
+		return checksums, errors.New("checksums.json has invalid source_revision")
+	}
 	if len(checksums.Assets) != len(supportedHosts) {
 		return checksums, errors.New("checksums.json has an unexpected host asset set")
 	}
@@ -597,6 +644,12 @@ func decodeChecksums(data []byte) (Checksums, error) {
 	}
 	if checksums.Corpus.Archive == "" || !isHexDigest(checksums.Corpus.SHA256) {
 		return checksums, errors.New("checksums.json has invalid corpus metadata")
+	}
+	if checksums.SBOM.File != sbomFileName(checksums.Version) || !isHexDigest(checksums.SBOM.SHA256) {
+		return checksums, errors.New("checksums.json has invalid SBOM metadata")
+	}
+	if checksums.Provenance.File != provenanceFileName(checksums.Version) || !isHexDigest(checksums.Provenance.SHA256) {
+		return checksums, errors.New("checksums.json has invalid provenance metadata")
 	}
 	return checksums, nil
 }
@@ -736,6 +789,9 @@ func verifyRelease(dir string) error {
 	}
 	if err := corpus.ValidateCorpus(corpusExtract); err != nil {
 		return fmt.Errorf("validate extracted corpus: %w", err)
+	}
+	if err := verifyReleaseAttestations(dir, checksums); err != nil {
+		return err
 	}
 	return nil
 }

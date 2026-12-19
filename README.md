@@ -253,15 +253,22 @@ dotnet build plugin/FormalGateFacts.csproj -c Release --nologo -v quiet \
 go run ./cmd/releasebundle \
   -version 0.1.0 -tag v0.1.0 -out dist \
   -plugin-dll "$PWD/.build/provright-plugin/FormalGateFacts.dll" \
+  -dafny-home "$HOME/.local/dafny/current" \
   -source-date-epoch 1704067200
 ```
+
+The release builder records the exact Go version, git source revision, `.NET` SDK/runtime
+versions, and pinned Dafny assembly digests. `-source-revision` overrides the git revision;
+`-dafny-home` defaults to `PROVRIGHT_DAFNY_HOME`, the parent of `PROVRIGHT_DAFNY`, or a `dafny`
+binary on `PATH`.
 
 `-source-date-epoch` defaults to `SOURCE_DATE_EPOCH` when set or `0` otherwise; CI and release
 manifests pass the fixed epoch `1704067200`. Binaries are built with `CGO_ENABLED=0`,
 `-trimpath`, `-buildvcs=false`, and `-ldflags -X github.com/dostark/provright/internal/gate.toolVersion=<version>`.
 Tarballs use sorted entries, zero uid/gid, mtime `<source-date-epoch>`, fixed modes, and a fixed
-gzip header. Outputs are staged and only moved into `-out` after all artifacts and checksums are
-complete; failures leave the output directory without partial archives or `checksums.json`.
+gzip header. Outputs are staged and only moved into `-out` after all artifacts, attestations and
+checksums are complete; failures leave the output directory without partial archives,
+attestations or `checksums.json`.
 
 Prove reproducibility from source with `-reproducible`. The command rebuilds the plugin and
 release bundle twice in clean temporary directories, requires identical archive and binary
@@ -294,14 +301,24 @@ Release assets and root layouts:
 - `provright-corpus-<version>.tar.gz`: `base/`, `cases/`, and `MIGRATION.md` at the root, with
   no `recordings/` and no source-only `go.mod`.
 - `SHA256SUMS`: sorted `<64-hex>  <filename>` lines for every archive.
+- `provright-<version>.spdx.json`: SPDX 2.3 JSON SBOM listing every release archive, extracted
+  host binary, the plugin DLL, Go and .NET toolchains, Dafny version, and pinned Dafny assembly
+  digests.
+- `provright-<version>-provenance.json`: in-toto Statement v1 with a SLSA v1 provenance predicate
+  binding the source revision, pinned builder identity, build parameters and toolchains, and
+  subject digests for every archive and the SBOM. SBOM and provenance stay outside component
+  archives.
 - `checksums.json`: the deterministic lock-input manifest with fields `version`, `tag`,
-  `dafny_version`, `source_date_epoch`, host `assets` (`archive`, `sha256`, `binaries`),
-  `plugin` (`archive`, `sha256`, `dll`, `dll_sha256`), and `corpus` (`archive`, `sha256`).
-  Archive hashes cover final tarball bytes; binary and DLL hashes cover extracted file bytes.
+  `dafny_version`, `source_date_epoch`, `source_revision`, host `assets` (`archive`, `sha256`,
+  `binaries`), `plugin` (`archive`, `sha256`, `dll`, `dll_sha256`), `corpus` (`archive`,
+  `sha256`), `sbom` (`file`, `sha256`), and `provenance` (`file`, `sha256`). Archive hashes cover
+  final tarball bytes; binary, DLL, SBOM, and provenance hashes cover file bytes.
 
-Verify a release directory by checking `SHA256SUMS`, extracting every archive into a fresh
-temporary directory, recomparing archive and extracted binary/DLL hashes against
-`checksums.json`, validating the extracted corpus, and removing the temporary directory:
+Verify a release directory by checking `SHA256SUMS`, validating SBOM and SLSA v1 provenance
+digests, schema, builder identity, pinned build inputs, and subject digests against
+`checksums.json`, extracting every archive into a fresh temporary directory, recomparing archive
+and extracted binary/DLL hashes, validating the extracted corpus, and removing the temporary
+directory:
 
 ```bash
 go run ./cmd/releasebundle -verify dist
@@ -314,14 +331,15 @@ and `govulncheck@v1.10.0`. It runs offline unit tests, vulnerability scanning, l
 conformance, and live reference-gate CLI and black-box runner tests with `PROVRIGHT_DAFNY`,
 `PROVRIGHT_PLUGIN`, and `PROVRIGHT_UPDATE=0`, then builds the release bundle with epoch
 `1704067200`, rebuilds it reproducibly from source, verifies the outputs match, and verifies
-both directories with `releasebundle -verify` and `sha256sum -c SHA256SUMS`.
+both directories with `releasebundle -verify` (including SBOM and provenance binding) and
+`sha256sum -c SHA256SUMS`.
 
 Publication uses the CI-green release commit tagged `v0.1.0`. Upload the CLI archives, plugin
-archive, corpus archive, `SHA256SUMS`, and `checksums.json`, then re-download the published
-assets and rerun both verification commands. A release receipt records `version`, `tag`,
-`tag_commit`, `release_url`, `dafny_version`, `source_date_epoch`, `checksums_asset`,
-`checksums_sha256`, `sha256sums_asset`, `sha256sums_sha256`, `assets`, `plugin`, and `corpus`
-copied from `checksums.json`.
+archive, corpus archive, SBOM, provenance, `SHA256SUMS`, and `checksums.json`, then re-download
+the published assets and rerun both verification commands. A release receipt records `version`,
+`tag`, `tag_commit`, `release_url`, `dafny_version`, `source_date_epoch`, `source_revision`,
+`checksums_asset`, `checksums_sha256`, `sha256sums_asset`, `sha256sums_sha256`, `sbom`,
+`provenance`, `assets`, `plugin`, and `corpus` copied from `checksums.json`.
 
 ## Corpus
 

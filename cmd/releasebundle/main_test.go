@@ -19,6 +19,17 @@ import (
 
 const testReleaseEpoch = int64(1704067200)
 
+const testReproducibleRevision = "0123456789abcdef0123456789abcdef01234567"
+
+func testReleaseMetadata() *releaseMetadata {
+	return &releaseMetadata{
+		SourceRevision: testReproducibleRevision,
+		GoVersion:      "go1.27.5",
+		BuilderID:      releaseWorkflowIdentity,
+		Plugin:         testPluginInputs(),
+	}
+}
+
 func releaseRepoRoot(t *testing.T) string {
 	t.Helper()
 	dir, err := os.Getwd()
@@ -115,6 +126,7 @@ func newReleaseConfig(t *testing.T, outDir, corpusDir, pluginPath string) releas
 		SourceDateEpoch: testReleaseEpoch,
 		CorpusDir:       corpusDir,
 		ModuleRoot:      releaseRepoRoot(t),
+		BuildMetadata:   testReleaseMetadata(),
 	}
 }
 
@@ -146,8 +158,8 @@ func TestDeterministicReleaseTarballs(t *testing.T) {
 	if !slices.Equal(firstName, secondName) {
 		t.Fatalf("output names differ: %v vs %v", firstName, secondName)
 	}
-	if len(firstName) != 8 {
-		t.Fatalf("release output count = %d, want 8: %v", len(firstName), firstName)
+	if len(firstName) != 10 {
+		t.Fatalf("release output count = %d, want 10: %v", len(firstName), firstName)
 	}
 	for _, name := range firstName {
 		firstData, err := os.ReadFile(filepath.Join(firstOut, name))
@@ -461,15 +473,20 @@ func TestReleaseChecksumsJSONMatchesExtractedArtifacts(t *testing.T) {
 	if err := json.Unmarshal(checksumsData, &raw); err != nil {
 		t.Fatal(err)
 	}
-	if len(raw) != 7 {
-		t.Fatalf("checksums.json top-level fields = %d, want 7", len(raw))
+	if len(raw) != 10 {
+		t.Fatalf("checksums.json top-level fields = %d, want 10", len(raw))
 	}
 	checksums, err := decodeChecksums(checksumsData)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if checksums.Version != "0.1.0" || checksums.Tag != "v0.1.0" || checksums.DafnyVersion != "4.11.0" || checksums.SourceDateEpoch != testReleaseEpoch {
+	if checksums.Version != "0.1.0" || checksums.Tag != "v0.1.0" || checksums.DafnyVersion != "4.11.0" ||
+		checksums.SourceDateEpoch != testReleaseEpoch || checksums.SourceRevision != testReproducibleRevision {
 		t.Fatalf("checksums metadata = %+v", checksums)
+	}
+	if checksums.SBOM.File != "provright-0.1.0.spdx.json" || !isHexDigest(checksums.SBOM.SHA256) ||
+		checksums.Provenance.File != "provright-0.1.0-provenance.json" || !isHexDigest(checksums.Provenance.SHA256) {
+		t.Fatalf("checksums attestations = sbom %+v provenance %+v", checksums.SBOM, checksums.Provenance)
 	}
 	if len(checksums.Assets) != 4 {
 		t.Fatalf("checksums assets = %d, want 4", len(checksums.Assets))

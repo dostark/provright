@@ -13,8 +13,6 @@ import (
 	"time"
 )
 
-const testReproducibleRevision = "0123456789abcdef0123456789abcdef01234567"
-
 func testPluginInputs() pluginBuildInputs {
 	return pluginBuildInputs{
 		DotnetSDKVersion:     pinnedDotnetSDKVersion,
@@ -108,8 +106,8 @@ func TestReproducibleBuildsAllHosts(t *testing.T) {
 	if report.SchemaVersion != reproducibleReportSchemaVersion || !report.Reproducible {
 		t.Fatalf("report header = %+v", report)
 	}
-	if len(report.Artifacts) != 8 {
-		t.Fatalf("report artifacts = %d, want 8", len(report.Artifacts))
+	if len(report.Artifacts) != 10 {
+		t.Fatalf("report artifacts = %d, want 10", len(report.Artifacts))
 	}
 	artifacts := map[string]string{}
 	for _, artifact := range report.Artifacts {
@@ -138,8 +136,8 @@ func TestReproducibleBuildsAllHosts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(entries) != 8 {
-		t.Fatalf("release output count = %d, want 8: %v", len(entries), entries)
+	if len(entries) != 10 {
+		t.Fatalf("release output count = %d, want 10: %v", len(entries), entries)
 	}
 	seenBinaries := map[string]bool{}
 	for _, binary := range report.Binaries {
@@ -377,8 +375,8 @@ func TestReproducibleBuildsRecordsBuildInputs(t *testing.T) {
 		!slices.Equal(inputs.DafnyAssemblies, pinnedDafnyAssemblies) {
 		t.Fatalf("report plugin inputs = %+v", inputs)
 	}
-	if len(report.Artifacts) != 8 || len(report.Binaries) != 8 {
-		t.Fatalf("report artifacts/binaries = %d/%d, want 8/8", len(report.Artifacts), len(report.Binaries))
+	if len(report.Artifacts) != 10 || len(report.Binaries) != 8 {
+		t.Fatalf("report artifacts/binaries = %d/%d, want 10/8", len(report.Artifacts), len(report.Binaries))
 	}
 	if !slices.IsSortedFunc(report.Artifacts, func(a, b artifactDigest) int {
 		return strings.Compare(a.Name, b.Name)

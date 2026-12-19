@@ -216,6 +216,14 @@ func executeReproduciblePass(cfg reproducibleConfig, workRoot, sourceRevision, g
 		return reproduciblePass{}, fmt.Errorf("plugin builder digest %s does not match DLL digest %s", plugin.DLLSHA256, actualDLLDigest)
 	}
 	releaseDir := filepath.Join(workRoot, "release")
+	pluginInputs := plugin.Inputs
+	pluginInputs.DafnyAssemblies = slices.Clone(plugin.Inputs.DafnyAssemblies)
+	metadata := releaseMetadata{
+		SourceRevision: sourceRevision,
+		GoVersion:      goVersion,
+		BuilderID:      releaseWorkflowIdentity,
+		Plugin:         pluginInputs,
+	}
 	releaseCfg := releaseConfig{
 		Version:         cfg.Version,
 		Tag:             cfg.Tag,
@@ -224,6 +232,7 @@ func executeReproduciblePass(cfg reproducibleConfig, workRoot, sourceRevision, g
 		SourceDateEpoch: cfg.SourceDateEpoch,
 		CorpusDir:       cfg.CorpusDir,
 		ModuleRoot:      cfg.ModuleRoot,
+		BuildMetadata:   &metadata,
 	}
 	if err := buildRelease(releaseCfg); err != nil {
 		return reproduciblePass{}, fmt.Errorf("clean release build: %w", err)
