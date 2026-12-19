@@ -1,8 +1,99 @@
 # dafnygate
 
-`dafnygate` is a standalone, reusable Dafny verification gate and escape corpus.
-It is licensed under the Apache License 2.0 (`LICENSE`) and uses the Go module path
-`github.com/dostark/dafnygate` with Go 1.27.5 and no external Go module dependencies.
+[![CI](https://github.com/dostark/dafnygate/actions/workflows/ci.yml/badge.svg)](https://github.com/dostark/dafnygate/actions/workflows/ci.yml)
+
+`dafnygate` is a standalone, reusable Dafny verification gate and escape corpus. The gate checks
+the `dafny` folder of one formal component against a fixed rule set: module structure, the allowed
+Dafny subset, imports, method witnesses, canonical file locks, `dafny verify`, `dafny audit`
+approvals, and the committed Go translation. The corpus holds known-good and known-bad cases so
+that another gate implementation can be tested for conformance against it.
+
+The project uses the Go module path `github.com/dostark/dafnygate`, Go 1.27.5, and no external Go
+module dependencies.
+
+## Contents
+
+- [Quick start](#quick-start)
+- [Checks and profiles](#checks-and-profiles)
+- [Layout](#layout)
+- [Build and test](#build-and-test)
+- [Reference gate](#reference-gate)
+- [Black-box conformance runner](#black-box-conformance-runner)
+- [Release bundles](#release-bundles)
+- [Corpus](#corpus)
+- [License](#license)
+
+## Quick start
+
+### Install
+
+Release assets are published at <https://github.com/dostark/dafnygate/releases>:
+
+| Asset | Contents |
+| --- | --- |
+| `dafnygate-<version>-<os>-<arch>.tar.gz` | the `dafnygate` gate and the `dafnygate-corpus` runner |
+| `dafnygate-plugin-<version>-dafny4.11.0.tar.gz` | the `FormalGateFacts.dll` fact extractor plugin |
+| `dafnygate-corpus-<version>.tar.gz` | the portable corpus |
+
+The plugin is built against Dafny 4.11.0, and the gate expects that Dafny version. Verify a
+download against `SHA256SUMS` as described in [Release bundles](#release-bundles).
+
+### Run the gate
+
+Pass the `dafny` folder of one component: the folder that holds its `.dfy` files. The component
+name is the name of the parent folder.
+
+```bash
+dafnygate check -plugin /path/to/FormalGateFacts.dll path/to/component/dafny
+```
+
+`dafnygate` runs `dafny` from `PATH` by default. Pass `-dafny /path/to/dafny` to select the pinned
+binary. `-lock` and `-approved` are optional: without `-lock` the lock check does nothing, and
+without `-approved` no audit finding is approved. The remaining flags are listed under
+[Reference gate](#reference-gate).
+
+### Exit codes and output
+
+| Exit code | Meaning |
+| --- | --- |
+| `0` | every selected check passed |
+| `1` | a check failed, or a runtime error occurred |
+| `2` | usage or configuration error |
+
+On success the gate prints `formalgate ok: <dafny-folder>`. On failure it prints one line per
+problem and exits `1`:
+
+```text
+lock: RunLifecycleModel.dfy: the canonical digest differs from the lock: a contract change needs a contract amendment
+```
+
+Each problem line has the form `<check>: <file>[:<line>]: <message>`. A usage or configuration
+error prints a `formalgate: ...` message on stderr and exits `2`.
+
+## Checks and profiles
+
+A profile selects a group of checks. Each check belongs to exactly one profile:
+
+| Check | Profile | Reported when |
+| --- | --- | --- |
+| `structure` | `core-soundness` | The modules do not match the component convention: one model module, one abstract contracts module, and an optional refining implementation module with the configured suffixes; or a compiled operation is not allowed in its module. |
+| `witness` | `core-soundness` | A method's `requires` clause is not one call of its `<Method>Pre` predicate, or the `<Method>Witness` lemma is missing or malformed. |
+| `verify` | `core-soundness` | `dafny verify` exits non-zero. With `warn_contradictory: true`, warnings also fail verification. |
+| `witness-proof` | `core-soundness` | A witness lemma has no `Passed` row in the verification report. |
+| `audit` | `core-soundness` | `dafny audit` exits non-zero, or reports a finding that has no matching approval, including every error-severity finding. |
+| `approval` | `core-soundness` | An approval entry has no reason, names a model or abstract declaration, or matches no finding. |
+| `version` | `core-soundness` | The `dafny` binary reports a version other than the expected one. |
+| `lock` | `lock-canonicalization` | The canonical token digest of a locked model or contracts file differs from `lock.json`. |
+| `allow` | `subset-pure` | The source uses a construct or form outside the allowed Dafny subset. |
+| `folder` | `subset-pure` | The `dafny` folder holds an entry that is not a regular `.dfy` file, or the component folders are not plain folders. |
+| `include` | `subset-pure` | An `include` leaves the `dafny` folder, the model copy includes a file, or the abstract module includes something other than the model copy. |
+| `import` | `subset-pure` | The model module imports something, or the abstract module imports a module other than the model. |
+| `token` | `subset-pure` | The component uses `expect` or `print`, or declares a method named `Main`. |
+| `abstract-body` | `subset-pure` | A non-method declaration of the abstract module has no body or value, such as a bodyless function or an opaque type. |
+| `generated` | `codegen-go` | The fresh Go translation differs from the committed `tree/` fixture, or the tree holds stray or non-regular files. |
+
+Without `-profile`, all four profiles are selected. A check runs only when its profile is
+selected, while folder, resolution, version, and module-role prerequisites still fail closed.
 
 ## Layout
 
@@ -29,7 +120,7 @@ dotnet build plugin/FormalGateFacts.csproj -c Release \
   -p:DafnyHome="$HOME/.local/dafny/current" -o .build/formalgate-plugin
 ```
 
-## Reference gate and contradictory assumptions
+## Reference gate
 
 The reference gate has three commands:
 
@@ -46,6 +137,8 @@ object mapping each locked model/contracts file to its canonical token digest; w
 it applies the profile's suffixes and expected Dafny version so custom-suffix consumers can
 produce matching locks.
 
+### Defaults and the gate profile
+
 Without `-profile`, existing defaults are preserved: expected Dafny `4.11.0`, suffixes
 `Model`/`Contracts`/`Impl`, resource limit `2000000`, no contradictory-assumption warning flag,
 both require flags true, all four profiles enabled, and `target_backend: go`. With `-profile`,
@@ -57,6 +150,27 @@ unknown fields, trailing tokens, missing required fields, and `codegen-go` with
 `target_backend: none` are rejected. Explicit CLI flags `-resource-limit` and
 `-go-module-name` override profile defaults; `-dafny`, `-lock`, and `-approved` continue to
 select paths directly.
+
+An example profile, with every required field:
+
+```json
+{
+  "schema_version": 1,
+  "dafny_version": "4.11.0",
+  "profiles": ["core-soundness", "lock-canonicalization", "subset-pure", "codegen-go"],
+  "warn_contradictory": false,
+  "resource_limit": 2000000,
+  "target_backend": "go",
+  "go_module_name": "example.com/service/generated",
+  "model_suffix": "Model",
+  "contracts_suffix": "Contracts",
+  "impl_suffix": "Impl",
+  "require_contracted_impl": true,
+  "require_function_witness": true
+}
+```
+
+### Profile modes
 
 Profile modes are exact. `warn_contradictory: true` appends
 `--warn-contradictory-assumptions` to `dafny verify` and never passes `--allow-warnings`;
@@ -72,6 +186,8 @@ warnings make verification fail, so `model_contradictory_lemma` rejects with the
 and the 118 migrated cases retain their exact expected checks. Three migrated cases
 (`assume_in_witness`, `extra_method`, and `rv_pre_wrong_arg_escape`) gain `verify` from the
 warning mode, as recorded in `MIGRATION.md`.
+
+### Recordings and live tests
 
 The corpus recordings are regenerated against pinned Dafny 4.11.0. Live tests read
 `DAFNYGATE_DAFNY` for the Dafny binary, `DAFNYGATE_PLUGIN` for the built
@@ -210,7 +326,8 @@ case folder, a non-blank description/attack class, a base fixture, a non-empty u
 set, a closed `allow`/`reject` verdict, sorted unique `expected_checks` (empty iff allow), and
 derived `requires_live` (`expected_checks` intersects `version`, `verify`, `generated`). An
 optional `symlink` declares a safe single `.dfy` name and clean relative target created only
-during materialization.
+during materialization. Each check belongs to the profile listed in
+[Checks and profiles](#checks-and-profiles).
 
 Every case carries `lock.json`; `approved.json` is optional. `MIGRATION.md` records the 1:1
 mapping of all 118 original cases with original `want`, verdict, exact expected checks,
@@ -220,13 +337,6 @@ absorbing cancellation). `lock_source: base` applies to `weaker_ensures`,
 `string_literal_change`, and `comment_layout_change`, whose materialized lock is the base
 fixture. Every other case uses `lock_source: case` and removes `lock` after matching the
 materialized model/contracts canonical token digests.
-
-| CheckID | Profile |
-| --- | --- |
-| `structure`, `witness`, `verify`, `witness-proof`, `audit`, `approval`, `version` | `core-soundness` |
-| `lock` | `lock-canonicalization` |
-| `allow`, `folder`, `include`, `import`, `token`, `abstract-body` | `subset-pure` |
-| `generated` | `codegen-go` |
 
 `ValidateCorpus` enforces the exact layout, strict decoders, closed enums, profile/check
 consistency, safe lock/approval shapes, MIGRATION table agreement, and absence of stray
@@ -251,3 +361,7 @@ with:
 ```bash
 go test ./internal/corpus ./internal/gate
 ```
+
+## License
+
+Apache License 2.0. See [LICENSE](LICENSE).
