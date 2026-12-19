@@ -41,6 +41,8 @@ jobs:
         run: go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
       - name: Run live 119-case conformance
         run: DAFNYGATE_DAFNY="$PWD/dafny/dafny" DAFNYGATE_PLUGIN="$PWD/.build/formalgate-plugin/FormalGateFacts.dll" DAFNYGATE_UPDATE=0 go test ./internal/gate -run '^TestCorpusLiveDafny$' -count=1
+      - name: Run live CLI and runner tests
+        run: DAFNYGATE_DAFNY="$PWD/dafny/dafny" DAFNYGATE_PLUGIN="$PWD/.build/formalgate-plugin/FormalGateFacts.dll" DAFNYGATE_UPDATE=0 go test ./cmd/dafnygate ./cmd/dafnygate-corpus -count=1
       - name: Build release bundle
         run: go run ./cmd/releasebundle -version 0.1.0 -tag v0.1.0 -out dist -plugin-dll "$PWD/.build/formalgate-plugin/FormalGateFacts.dll" -source-date-epoch 1704067200
       - name: Verify release checksums and archives

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -232,6 +233,75 @@ func itoa(n int) string {
 		n /= 10
 	}
 	return string(b)
+}
+
+func TestMigrateScriptRequiresCheckoutMarker(t *testing.T) {
+	t.Parallel()
+	scriptPath := filepath.Join("..", "..", "scripts", "migrate_corpus.py")
+	runScript := func(t *testing.T, args ...string) (string, error) {
+		t.Helper()
+		command := exec.Command("python3", append([]string{scriptPath}, args...)...)
+		output, err := command.CombinedOutput()
+		return string(output), err
+	}
+	writeSentinels := func(t *testing.T, dest string) (string, string) {
+		t.Helper()
+		corpusSentinel := filepath.Join(dest, "corpus", "keep.txt")
+		recordingsSentinel := filepath.Join(dest, "recordings", "dafny-4.11.0", "keep.txt")
+		for _, path := range []string{corpusSentinel, recordingsSentinel} {
+			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, []byte("keep\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return corpusSentinel, recordingsSentinel
+	}
+	assertSentinels := func(t *testing.T, paths ...string) {
+		t.Helper()
+		for _, path := range paths {
+			if data, err := os.ReadFile(path); err != nil || string(data) != "keep\n" {
+				t.Fatalf("sentinel %s changed or removed: data=%q err=%v", path, data, err)
+			}
+		}
+	}
+	t.Run("missing_marker", func(t *testing.T) {
+		t.Parallel()
+		dest := t.TempDir()
+		corpusSentinel, recordingsSentinel := writeSentinels(t, dest)
+		output, err := runScript(t, "--source", t.TempDir(), "--dest", dest, "--reset")
+		if err == nil || !strings.Contains(output, "go.mod") {
+			t.Fatalf("missing marker result = err %v output %q, want go.mod refusal", err, output)
+		}
+		assertSentinels(t, corpusSentinel, recordingsSentinel)
+	})
+	t.Run("wrong_module", func(t *testing.T) {
+		t.Parallel()
+		dest := t.TempDir()
+		corpusSentinel, recordingsSentinel := writeSentinels(t, dest)
+		if err := os.WriteFile(filepath.Join(dest, "go.mod"), []byte("module example.com/other\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		output, err := runScript(t, "--source", t.TempDir(), "--dest", dest, "--reset")
+		if err == nil || !strings.Contains(output, "module github.com/dostark/dafnygate") {
+			t.Fatalf("wrong module result = err %v output %q, want module refusal", err, output)
+		}
+		assertSentinels(t, corpusSentinel, recordingsSentinel)
+	})
+	t.Run("existing_without_reset", func(t *testing.T) {
+		t.Parallel()
+		dest := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dest, "go.mod"), []byte("module github.com/dostark/dafnygate\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		corpusSentinel, recordingsSentinel := writeSentinels(t, dest)
+		output, err := runScript(t, "--source", t.TempDir(), "--dest", dest)
+		if err == nil || !strings.Contains(output, "--reset") {
+			t.Fatalf("existing corpus result = err %v output %q, want --reset refusal", err, output)
+		}
+		assertSentinels(t, corpusSentinel, recordingsSentinel)
+	})
 }
 
 func TestLoadCorpusRejectsUnsafeSymlinkSpec(t *testing.T) {

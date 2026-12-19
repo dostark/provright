@@ -13,11 +13,21 @@ import argparse, subprocess, json, shutil
 parser = argparse.ArgumentParser()
 parser.add_argument('--source', required=True, help='original gate checkout git repository')
 parser.add_argument('--dest', required=True, help='dafnygate checkout root')
+parser.add_argument('--reset', action='store_true', help='replace existing corpus and recordings trees')
 args = parser.parse_args()
 SRC = args.source
 DST = Path(args.dest)
 CORPUS = DST / 'corpus'
 REC = DST / 'recordings' / 'dafny-4.11.0'
+
+go_mod = DST / 'go.mod'
+if not go_mod.is_file():
+    raise SystemExit(f'migrate_corpus: destination {DST} is missing a go.mod checkout marker')
+module_lines = [line.strip() for line in go_mod.read_text().splitlines()]
+if 'module github.com/dostark/dafnygate' not in module_lines:
+    raise SystemExit(f'migrate_corpus: destination {DST} go.mod must declare module github.com/dostark/dafnygate')
+if (CORPUS.exists() or REC.exists()) and not args.reset:
+    raise SystemExit(f'migrate_corpus: destination {DST} already has corpus or recordings; pass --reset to replace them')
 
 def git_show(path):
     return subprocess.check_output(['git', '-C', SRC, 'show', f'main:{path}'], text=True)
@@ -39,10 +49,11 @@ for old, new in [
 assert 'ghost predicate Init' in hardened and 'ghost predicate Next' in hardened
 assert 'ghost predicate CancelledNeverDone' in hardened and 's.Cancelled? ==> t.Cancelled?' in hardened
 
-if CORPUS.exists():
-    shutil.rmtree(CORPUS)
-if REC.exists():
-    shutil.rmtree(REC)
+if args.reset:
+    if CORPUS.exists():
+        shutil.rmtree(CORPUS)
+    if REC.exists():
+        shutil.rmtree(REC)
 (CORPUS / 'base' / 'runlifecycle' / 'dafny').mkdir(parents=True)
 (CORPUS / 'base' / 'runlifecycle' / 'dafny' / 'runlifecycle.dfy').write_text(hardened)
 (CORPUS / 'base' / 'runlifecycle' / 'dafny' / 'runlifecycle_contracts.dfy').write_text(old_contracts)
