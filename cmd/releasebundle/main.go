@@ -137,18 +137,46 @@ func Run(args []string, stdout, stderr io.Writer) int {
 	}
 	if cfg.VerifyDir != "" {
 		if cfg.TrustRootPath != "" {
-			receipt, err := verifySignedRelease(cfg.VerifyDir, cfg.TrustRootPath)
-			if err != nil {
-				_, _ = fmt.Fprintln(stderr, commandName+":", err)
-				return 1
-			}
-			if cfg.ReceiptPath != "" {
+			report := verifyOfflineRelease(cfg.VerifyDir, cfg.TrustRootPath)
+			if report.Status == offlineStatusValid && cfg.ReceiptPath != "" {
+				receipt, err := verifySignedRelease(cfg.VerifyDir, cfg.TrustRootPath)
+				if err != nil {
+					_, _ = fmt.Fprintln(stderr, commandName+":", err)
+					return 1
+				}
 				if err := writeReceiptFile(cfg.ReceiptPath, receipt); err != nil {
 					_, _ = fmt.Fprintln(stderr, commandName+":", err)
 					return 1
 				}
 			}
-		} else if err := verifyRelease(cfg.VerifyDir); err != nil {
+			data, err := renderOfflineVerificationReport(report)
+			if err != nil {
+				_, _ = fmt.Fprintln(stderr, commandName+":", err)
+				return 1
+			}
+			if _, err := stdout.Write(data); err != nil {
+				_, _ = fmt.Fprintln(stderr, commandName+":", err)
+				return 1
+			}
+			if report.Status != offlineStatusValid {
+				return 1
+			}
+			return 0
+		}
+		if signedReleaseFilesPresent(cfg.VerifyDir) {
+			report := verifyOfflineRelease(cfg.VerifyDir, "")
+			data, err := renderOfflineVerificationReport(report)
+			if err != nil {
+				_, _ = fmt.Fprintln(stderr, commandName+":", err)
+				return 1
+			}
+			if _, err := stdout.Write(data); err != nil {
+				_, _ = fmt.Fprintln(stderr, commandName+":", err)
+				return 1
+			}
+			return 1
+		}
+		if err := verifyRelease(cfg.VerifyDir); err != nil {
 			_, _ = fmt.Fprintln(stderr, commandName+":", err)
 			return 1
 		}

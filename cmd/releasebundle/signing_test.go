@@ -149,8 +149,12 @@ func TestReleaseManifestSignatureVerifies(t *testing.T) {
 			if code := Run([]string{"-verify", outDir, "-trust-root", rootPath}, &stdout, &stderr); code != 0 {
 				t.Fatalf("verify signed = exit %d stdout=%q stderr=%q", code, stdout.String(), stderr.String())
 			}
-			if !strings.Contains(stdout.String(), "release verification ok") {
-				t.Errorf("verify stdout = %q", stdout.String())
+			var verifyReport offlineVerificationReport
+			if err := decodeStrictJSON(stdout.Bytes(), &verifyReport, "offline verification report"); err != nil {
+				t.Fatalf("decode offline verification report from stdout=%q: %v", stdout.String(), err)
+			}
+			if verifyReport.Status != offlineStatusValid || len(verifyReport.Reasons) != 0 {
+				t.Fatalf("offline verification report = %+v", verifyReport)
 			}
 
 			manifestData, err := os.ReadFile(filepath.Join(outDir, manifestFileName("0.1.0")))

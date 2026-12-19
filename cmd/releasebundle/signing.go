@@ -188,18 +188,115 @@ func readRegularFile(path, label string) ([]byte, error) {
 }
 
 func loadTrustRoot(path string) (releaseprototype.TrustRoot, []byte, error) {
+	info, err := os.Lstat(path)
+	if err != nil {
+		return releaseprototype.TrustRoot{}, nil, fmt.Errorf("stat trust root: %w", err)
+	}
+	if info.Mode()&os.ModeSymlink != 0 {
+		return releaseprototype.TrustRoot{}, nil, errors.New("trust root must not be a symlink")
+	}
+	if info.IsDir() {
+		return loadTrustRootDirectory(path)
+	}
+	if !info.Mode().IsRegular() {
+		return releaseprototype.TrustRoot{}, nil, errors.New("trust root must be a regular file or directory")
+	}
 	data, err := readRegularFile(path, "trust root")
 	if err != nil {
 		return releaseprototype.TrustRoot{}, nil, err
 	}
-	var root releaseprototype.TrustRoot
-	if err := decodeStrictJSON(data, &root, "trust root"); err != nil {
+	root, err := decodeTrustRoot(data)
+	if err != nil {
 		return releaseprototype.TrustRoot{}, nil, err
 	}
-	if err := validateTrustRoot(root); err != nil {
-		return releaseprototype.TrustRoot{}, nil, fmt.Errorf("invalid trust root: %w", err)
-	}
 	return root, data, nil
+}
+
+func decodeTrustRoot(data []byte) (releaseprototype.TrustRoot, error) {
+	var root releaseprototype.TrustRoot
+	if err := decodeStrictJSON(data, &root, "trust root"); err != nil {
+		return releaseprototype.TrustRoot{}, err
+	}
+	if err := validateTrustRoot(root); err != nil {
+		return releaseprototype.TrustRoot{}, fmt.Errorf("invalid trust root: %w", err)
+	}
+	return root, nil
+}
+
+func loadTrustRootDirectory(dir string) (releaseprototype.TrustRoot, []byte, error) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return releaseprototype.TrustRoot{}, nil, fmt.Errorf("read trust root directory: %w", err)
+	}
+	if len(entries) == 0 {
+		return releaseprototype.TrustRoot{}, nil, errors.New("trust root directory is empty")
+	}
+	roots := make([]releaseprototype.TrustRoot, 0, len(entries))
+	for _, entry := range entries {
+		if !entry.Type().IsRegular() {
+			return releaseprototype.TrustRoot{}, nil, fmt.Errorf("trust root directory entry %s must be a regular non-symlink file", entry.Name())
+		}
+		if !strings.HasSuffix(entry.Name(), ".json") {
+			return releaseprototype.TrustRoot{}, nil, fmt.Errorf("trust root directory entry %s is not a JSON file", entry.Name())
+		}
+		data, err := os.ReadFile(filepath.Join(dir, entry.Name()))
+		if err != nil {
+			return releaseprototype.TrustRoot{}, nil, fmt.Errorf("read trust root %s: %w", entry.Name(), err)
+		}
+		root, err := decodeTrustRoot(data)
+		if err != nil {
+			return releaseprototype.TrustRoot{}, nil, fmt.Errorf("trust root %s: %w", entry.Name(), err)
+		}
+		roots = append(roots, root)
+	}
+	merged, err := mergeTrustRoots(roots)
+	if err != nil {
+		return releaseprototype.TrustRoot{}, nil, err
+	}
+	data, err := json.Marshal(merged)
+	if err != nil {
+		return releaseprototype.TrustRoot{}, nil, fmt.Errorf("encode merged trust root: %w", err)
+	}
+	return merged, data, nil
+}
+
+func mergeTrustRoots(roots []releaseprototype.TrustRoot) (releaseprototype.TrustRoot, error) {
+	merged := releaseprototype.TrustRoot{
+		SchemaVersion:        releaseprototype.TrustRootSchemaVersion,
+		Keyless:              []releaseprototype.KeylessIdentity{},
+		OrganizationKeys:     []releaseprototype.OrganizationKey{},
+		RequiredAttestations: []string{},
+		RevokedKeys:          []string{},
+	}
+	for _, root := range roots {
+		if root.SchemaVersion != merged.SchemaVersion {
+			return releaseprototype.TrustRoot{}, fmt.Errorf("trust root schema version %d does not match %d", root.SchemaVersion, merged.SchemaVersion)
+		}
+		if root.MinimumReleaseSchemaVersion > merged.MinimumReleaseSchemaVersion {
+			merged.MinimumReleaseSchemaVersion = root.MinimumReleaseSchemaVersion
+		}
+		merged.Keyless = append(merged.Keyless, root.Keyless...)
+		merged.OrganizationKeys = append(merged.OrganizationKeys, root.OrganizationKeys...)
+		merged.RequiredAttestations = append(merged.RequiredAttestations, root.RequiredAttestations...)
+		merged.RevokedKeys = append(merged.RevokedKeys, root.RevokedKeys...)
+	}
+	slices.SortFunc(merged.Keyless, func(a, b releaseprototype.KeylessIdentity) int {
+		if cmp := strings.Compare(a.ID, b.ID); cmp != 0 {
+			return cmp
+		}
+		return strings.Compare(a.Issuer, b.Issuer)
+	})
+	slices.SortFunc(merged.OrganizationKeys, func(a, b releaseprototype.OrganizationKey) int {
+		return strings.Compare(a.ID, b.ID)
+	})
+	slices.Sort(merged.RequiredAttestations)
+	merged.RequiredAttestations = slices.Compact(merged.RequiredAttestations)
+	slices.Sort(merged.RevokedKeys)
+	merged.RevokedKeys = slices.Compact(merged.RevokedKeys)
+	if err := validateTrustRoot(merged); err != nil {
+		return releaseprototype.TrustRoot{}, fmt.Errorf("invalid merged trust root: %w", err)
+	}
+	return merged, nil
 }
 
 func validateTrustRoot(root releaseprototype.TrustRoot) error {

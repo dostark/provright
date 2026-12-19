@@ -347,7 +347,7 @@ go run ./cmd/releasebundle -sign dist \
 Use `-signer-kind organization -signer-id <id>` without `-signer-issuer` for the organization
 key fallback. `-sign` verifies the release directory before writing the manifest and signature.
 
-Verify a signed release offline with an explicit hybrid trust-root file:
+Verify a signed release offline with an explicit hybrid trust-root file or directory:
 
 ```bash
 go run ./cmd/releasebundle -verify dist \
@@ -359,14 +359,25 @@ The trust-root file is versioned JSON with explicit arrays for accepted `keyless
 (`id`, `issuer`, base64 `public_key`), accepted `organization_keys` (`id`, base64 `public_key`),
 `required_attestations`, and `revoked_keys`. It also carries `schema_version`,
 `minimum_release_schema_version`, and may contain both keyless identities and organization keys.
-Missing, empty, malformed, or unrecognized trust-root fields fail closed, as do an untrusted
-identity or issuer, a revoked key, a tampered artifact, or a manifest/signature mismatch. Offline
-verification does not use the network.
+A trust-root directory contains one or more regular `.json` trust-root files whose accepted keys,
+required attestations, and revocations are merged. Missing, empty, malformed, or unrecognized
+trust-root fields fail closed, as do an untrusted identity or issuer, a revoked key, a tampered
+artifact, or a manifest/signature mismatch. Offline verification does not use the network.
 
-`-receipt <path>` writes a deterministic JSON verification receipt with `schema_version`,
-`verified`, `version`, `tag`, `tag_commit`, `dafny_version`, `source_date_epoch`,
-`source_revision`, `release_url`, `checksums_asset`, `checksums_sha256`, `sha256sums_asset`,
-`sha256sums_sha256`, `sbom`, `provenance`, `manifest`, `signature`, `signer`,
+The offline verifier checks the release directory path, strict manifest and `SHA256SUMS` parsing,
+complete artifact coverage with no missing or extra assets, archive digests, signatures, SBOM and
+provenance binding, extracted binary/plugin/corpus digests, corpus validation, and symlink
+rejection. It prints a deterministic JSON report with `schema_version`, `status` (`valid`,
+`invalid`, or `unverifiable`), release metadata, signer identity when valid, and `reasons`.
+Exit code `0` means `valid`; `1` means `invalid` or `unverifiable`; `2` means usage error.
+Verification does not require the original build environment. Without `-trust-root`, `-verify`
+runs structural verification for unsigned legacy releases, but fails closed with an
+`unverifiable` report when manifest and signature files are present.
+
+`-receipt <path>` writes a deterministic JSON verification receipt on a valid run with
+`schema_version`, `verified`, `version`, `tag`, `tag_commit`, `dafny_version`,
+`source_date_epoch`, `source_revision`, `release_url`, `checksums_asset`, `checksums_sha256`,
+`sha256sums_asset`, `sha256sums_sha256`, `sbom`, `provenance`, `manifest`, `signature`, `signer`,
 `trust_root_sha256`, and `artifacts`.
 
 CI runs on every push and pull request with pinned Go `1.27.5`, .NET `8.0.415` (runtime
