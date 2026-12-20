@@ -58,10 +58,19 @@ jobs:
             -plugin-source plugin \
             -source-date-epoch 1704067200 \
             -report "$RUNNER_TEMP/reproducibility-report.json" > /dev/null
-          diff -r "$RUNNER_TEMP/dist" "$RUNNER_TEMP/dist-reproducible"
+          go run ./cmd/releasebundle \
+            -reproducible \
+            -version 0.1.0 -tag v0.1.0 -out "$RUNNER_TEMP/dist-reproducible-2" \
+            -plugin-source plugin \
+            -source-date-epoch 1704067200 \
+            -report "$RUNNER_TEMP/reproducibility-report-2.json" > /dev/null
+          diff -r "$RUNNER_TEMP/dist-reproducible" "$RUNNER_TEMP/dist-reproducible-2"
           go run ./cmd/releasebundle -verify "$RUNNER_TEMP/dist-reproducible" -structural
+          go run ./cmd/releasebundle -verify "$RUNNER_TEMP/dist-reproducible-2" -structural
       - name: Verify release checksums and archives
         run: |
           set -eu
           (cd "$RUNNER_TEMP/dist" && sha256sum -c SHA256SUMS)
+          (cd "$RUNNER_TEMP/dist-reproducible" && sha256sum -c SHA256SUMS)
+          (cd "$RUNNER_TEMP/dist-reproducible-2" && sha256sum -c SHA256SUMS)
           go run ./cmd/releasebundle -verify "$RUNNER_TEMP/dist" -structural

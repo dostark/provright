@@ -301,8 +301,11 @@ go run ./cmd/releasebundle \
 `Boogie.BaseTypes.dll` by SHA-256. It requires a clean git worktree whose checked-out `HEAD`
 matches the commit of `-tag`. Each clean pass copies the Go source, corpus, and plugin source into
 its own temporary tree and uses isolated `GOCACHE`, `GOPATH`, and `GOMODCACHE` directories with
-`GOFLAGS`, `GOEXPERIMENT`, `GOWORK`, `GOTOOLCHAIN`, and `GOENV` sanitized. It cannot be combined
-with `-plugin-dll`. Outputs produced by the verified two-clean-build gate record
+`GOFLAGS`, `GOEXPERIMENT`, `GOWORK`, `GOTOOLCHAIN`, and `GOENV` sanitized, and inherited
+`GOAMD64`, `GOARM`, `GOARM64`, `GOMIPS`, `GOMIPS64`, `GOPPC64`, `GORISCV64`, `GOWASM`,
+`GOFIPS140`, and `GODEBUG` removed so target-feature defaults come from the pinned Go
+toolchain. It cannot be combined with `-plugin-dll`. Outputs produced by the verified
+two-clean-build gate record
 `reproducible_environment=true` in the SBOM and provenance. The report records `version`, `tag`,
 `source_revision`, `source_date_epoch`, `go_version`, `go_build_flags`, `target_hosts`, `.NET`
 SDK/runtime versions, Dafny assembly digests, the plugin DLL digest, every release output digest,
@@ -393,15 +396,16 @@ rotate a key, add a new identity or organization key with a new ID, revoke the o
 fingerprint, and keep the old revocation entry while verifying new releases. A trust-root directory
 contains one or more regular `.json` trust-root files whose accepted keys, required attestations,
 and revocations are merged while duplicate identity IDs remain rejected. Missing, empty, malformed,
-or unrecognized trust-root fields fail closed, as do an untrusted identity or issuer, a revoked
-key, a tampered artifact, or a manifest/signature mismatch. Offline verification does not use the
-network.
+case-alias, duplicate-key, or unrecognized trust-root fields fail closed, as do an untrusted
+identity or issuer, a revoked key, a tampered artifact, or a manifest/signature mismatch. Offline
+verification does not use the network.
 
 The offline verifier checks the release directory path for symlinked components and entries,
-strict JSON parsing with duplicate-key rejection and bounded metadata reads, complete artifact
-coverage with no missing or extra assets, archive and extracted binary/plugin/corpus digests,
-signature identity and revocation, SBOM and provenance schema, subject and signing-job/stack
-binding, `reproducible_environment=true` for signed releases, and corpus validation. It prints a
+strict JSON parsing with case-insensitive duplicate-key rejection, exact field names (case aliases
+and unknown fields rejected), and bounded metadata reads, complete artifact coverage with no
+missing or extra assets, archive and extracted binary/plugin/corpus digests, signature identity
+and revocation, SBOM and provenance schema, subject and signing-job/stack binding,
+`reproducible_environment=true` for signed releases, and corpus validation. It prints a
 deterministic JSON report with `schema_version`, `status` (`valid`, `invalid`, or `unverifiable`),
 release metadata, signer identity when valid, and `reasons`. Exit code `0` means `valid`; `1`
 means `invalid` or `unverifiable`; `2` means usage error. Verification does not require the
@@ -440,10 +444,14 @@ full commit SHAs, pinned Go `1.27.5`, .NET `8.0.415` (runtime `8.0.21`), Dafny `
 and `govulncheck@v1.10.0`. It runs offline unit tests with `-count=1`, race tests with
 `-count=1`, vulnerability scanning, live 119-case conformance, and live reference-gate CLI and
 black-box runner tests with `PROVRIGHT_DAFNY`, `PROVRIGHT_PLUGIN`, and `PROVRIGHT_UPDATE=0`, then
-builds the release bundle with epoch `1704067200`, rebuilds it reproducibly from source, verifies
-the outputs match, and verifies both unsigned directories with
-`releasebundle -verify <dir> -structural` and `sha256sum -c SHA256SUMS`. The separate release
-workflow keeps test, reproducibility, release artifact build, signing, and publishing jobs
+builds the release bundle with epoch `1704067200` and builds two independent reproducible release
+bundles from source with the reproducibility gate. CI diffs the two reproducible outputs (both
+record `reproducible_environment=true`), then verifies the normal output and both reproducible
+outputs with `releasebundle -verify <dir> -structural` and `sha256sum -c SHA256SUMS`. The normal
+build records `reproducible_environment=false`, so it is not diffed against reproducible outputs;
+fixture tests assert normal and reproducible builds differ only in `checksums.json`, SBOM, and
+provenance reproducibility metadata. The separate release workflow keeps test, reproducibility,
+release artifact build, signing, and publishing jobs
 distinct: signing runs only on version tags in the protected `release-signing` environment with
 the organization signing secret; publishing needs the signed artifact, runs offline verification
 with the configured public trust root in the protected `release-publish` environment, and only

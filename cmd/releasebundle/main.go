@@ -536,7 +536,9 @@ func cleanGoEnvironment(goos, goarch, cacheRoot string) []string {
 		key, _, _ := strings.Cut(item, "=")
 		switch key {
 		case "CGO_ENABLED", "GOOS", "GOARCH", "GOFLAGS", "GOEXPERIMENT", "GOWORK",
-			"GOTOOLCHAIN", "GOCACHE", "GOPATH", "GOMODCACHE", "GOENV":
+			"GOTOOLCHAIN", "GOCACHE", "GOPATH", "GOMODCACHE", "GOENV",
+			"GOAMD64", "GOARM", "GOARM64", "GOMIPS", "GOMIPS64",
+			"GOPPC64", "GORISCV64", "GOWASM", "GOFIPS140", "GODEBUG":
 			continue
 		}
 		env = append(env, item)

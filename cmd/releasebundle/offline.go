@@ -82,30 +82,38 @@ func (v *offlineVerifier) addUnverifiable(format string, args ...any) {
 }
 
 func (v *offlineVerifier) finalize() {
-	replacements := make([]struct {
-		path  string
-		label string
-	}, 0, 9)
+	type replacement struct {
+		path     string
+		label    string
+		absolute bool
+	}
+	replacements := make([]replacement, 0, 12)
 	addReplacement := func(path, label string) {
 		if path == "" || path == "." {
 			return
 		}
-		replacements = append(replacements, struct {
-			path  string
-			label string
-		}{path: path, label: label})
-		cleaned := filepath.Clean(path)
-		if cleaned != path && cleaned != "." {
-			replacements = append(replacements, struct {
-				path  string
-				label string
-			}{path: cleaned, label: label})
+		addPath := func(candidate string) {
+			if candidate == "" || candidate == "." {
+				return
+			}
+			for _, existing := range replacements {
+				if existing.path == candidate && existing.label == label {
+					return
+				}
+			}
+			replacements = append(replacements, replacement{
+				path:     candidate,
+				label:    label,
+				absolute: filepath.IsAbs(candidate),
+			})
 		}
-		if absolute, err := filepath.Abs(path); err == nil && absolute != path && absolute != cleaned {
-			replacements = append(replacements, struct {
-				path  string
-				label string
-			}{path: absolute, label: label})
+		cleaned := filepath.Clean(path)
+		addPath(cleaned)
+		if cleaned != path && cleaned != "." {
+			addPath(path)
+		}
+		if absolute, err := filepath.Abs(path); err == nil && absolute != cleaned && absolute != path {
+			addPath(absolute)
 		}
 	}
 	addReplacement(v.dir, "<release>")
@@ -113,7 +121,11 @@ func (v *offlineVerifier) finalize() {
 	addReplacement(v.tempRoot, "<extraction>")
 	for i, reason := range v.report.Reasons {
 		for _, replacement := range replacements {
-			reason = strings.ReplaceAll(reason, replacement.path, replacement.label)
+			if replacement.absolute {
+				reason = strings.ReplaceAll(reason, replacement.path, replacement.label)
+			} else {
+				reason = redactRelativePath(reason, replacement.path, replacement.label)
+			}
 		}
 		v.report.Reasons[i] = reason
 	}
@@ -128,6 +140,50 @@ func (v *offlineVerifier) finalize() {
 	if v.report.Reasons == nil {
 		v.report.Reasons = []string{}
 	}
+}
+
+func redactRelativePath(text, path, label string) string {
+	if text == "" || path == "" {
+		return text
+	}
+	var builder strings.Builder
+	start := 0
+	for offset := 0; offset <= len(text)-len(path); {
+		index := strings.Index(text[offset:], path)
+		if index < 0 {
+			break
+		}
+		index += offset
+		end := index + len(path)
+		if relativePathStartBoundary(text, index) && relativePathEndBoundary(text, end) {
+			builder.WriteString(text[start:index])
+			builder.WriteString(label)
+			start = end
+			offset = end
+			continue
+		}
+		offset = index + 1
+	}
+	builder.WriteString(text[start:])
+	return builder.String()
+}
+
+func relativePathStartBoundary(text string, index int) bool {
+	if index == 0 {
+		return true
+	}
+	switch text[index-1] {
+	case ' ', '\t', '\n', '\r', '"', '\'', '`', '(', '[', '{', '<', ':', '=', ',', ';':
+		return true
+	}
+	return false
+}
+
+func relativePathEndBoundary(text string, index int) bool {
+	if index >= len(text) {
+		return false
+	}
+	return text[index] == '/' || text[index] == '\\'
 }
 
 func (v *offlineVerifier) run() {

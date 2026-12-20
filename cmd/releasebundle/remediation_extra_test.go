@@ -392,6 +392,21 @@ func TestReproducibilityGateSourceAndEnvironmentChecks(t *testing.T) {
 	})
 
 	t.Run("environment_sanitized", func(t *testing.T) {
+		hostileArchFeatureEnv := map[string]string{
+			"GOAMD64":   "v3",
+			"GOARM":     "5",
+			"GOARM64":   "v9.0",
+			"GOMIPS":    "softfloat",
+			"GOMIPS64":  "softfloat",
+			"GOPPC64":   "power10",
+			"GORISCV64": "rva22u64",
+			"GOWASM":    "satconv,signext",
+			"GOFIPS140": "latest",
+			"GODEBUG":   "asyncpreemptoff=1",
+		}
+		for key, value := range hostileArchFeatureEnv {
+			t.Setenv(key, value)
+		}
 		for key, value := range map[string]string{
 			"GOFLAGS":      "-fakeflag",
 			"GOEXPERIMENT": "fakeexperiment",
@@ -417,6 +432,11 @@ func TestReproducibilityGateSourceAndEnvironmentChecks(t *testing.T) {
 				t.Fatalf("duplicate env key %q", key)
 			}
 			values[key] = value
+		}
+		for key := range hostileArchFeatureEnv {
+			if value, exists := values[key]; exists {
+				t.Errorf("env %s = %q was preserved from inherited environment, want removed", key, value)
+			}
 		}
 		want := map[string]string{
 			"CGO_ENABLED":  "0",
