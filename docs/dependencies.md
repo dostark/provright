@@ -29,10 +29,10 @@ locally with `gofmt -l .`; CI does not install a separate formatting tool.
 
 - `cmd/releasebundle` and offline release verification use only Go standard
   library packages, including `crypto/ed25519` for manifest signatures.
-- Release signing currently uses the organization key/KMS-compatible
+- The accepted release signing default is the organization key/KMS-compatible
   `organization-key` stack with a protected Ed25519 seed file. Keyless
-  OIDC/Sigstore signing is not implemented; static seed files are not labeled
-  keyless.
+  OIDC/Sigstore signing is deferred future work and not implemented; static
+  seed files are not labeled keyless.
 - Provenance records the pinned release workflow builder identity, the signing
   job identity, the signing stack, the signer, and the reproducibility status.
   Signed releases require reproducible build evidence.

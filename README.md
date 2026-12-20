@@ -354,9 +354,10 @@ missing. Use `-verify <dir> -trust-root <file>` for signed offline verification.
 
 Sign a verified reproducible release directory after attestation checks pass. The signing key
 file contains a base64-encoded 32-byte Ed25519 seed, must be a regular non-symlink file outside
-the release directory, and must never be committed or copied into a release directory. Current
-release signing uses the organization key path; keyless OIDC/Sigstore signing is not implemented
-by this offline tool and a static seed file is never labeled keyless:
+the release directory, and must never be committed or copied into a release directory. The
+accepted release signing default is the protected organization key/KMS-compatible
+`organization-key` stack; keyless OIDC/Sigstore signing is deferred future work and is not
+implemented by this offline tool. A static seed file is never labeled keyless:
 
 ```bash
 go run ./cmd/releasebundle -sign dist \
@@ -383,12 +384,12 @@ The trust-root file is versioned JSON with explicit arrays for accepted `keyless
 (`id`, `issuer`, base64 `public_key`), accepted `organization_keys` (`id`, base64 `public_key`),
 `required_attestations`, and `revoked_keys`. It also carries `schema_version`,
 `minimum_release_schema_version`, and may contain both keyless identities and organization keys.
-The `keyless` array remains part of the hybrid trust-root schema for planned keyless support; the
-current offline verifier supports only the `organization-key` signing stack and rejects keyless
-signing stacks until real OIDC/Sigstore verification is implemented. It does not validate OIDC
-tokens, Fulcio certificates, or Sigstore bundles. Identity IDs must be unique across keyless
-identities and organization keys; duplicate IDs and duplicate keyless `(id, issuer)` entries fail
-closed in a single file and after directory merge.
+The `keyless` array remains part of the hybrid trust-root schema for deferred keyless support; the
+accepted release default and only implemented signing stack is `organization-key`. The verifier
+rejects keyless signing stacks until real OIDC/Sigstore verification is separately approved and
+implemented; it does not validate OIDC tokens, Fulcio certificates, or Sigstore bundles. Identity
+IDs must be unique across keyless identities and organization keys; duplicate IDs and duplicate
+keyless `(id, issuer)` entries fail closed in a single file and after directory merge.
 
 `revoked_keys` entries may be signer IDs or lowercase SHA-256 public-key fingerprints. Revocation
 matches the signer ID or the matched key fingerprint for either signer kind and fails closed. To
