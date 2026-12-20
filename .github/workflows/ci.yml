@@ -12,7 +12,6 @@ jobs:
     runs-on: ubuntu-24.04
     env:
       GOTOOLCHAIN: local
-      PROVRIGHT_DAFNY_HOME: ${{ runner.temp }}/dafny
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -32,7 +31,7 @@ jobs:
           (cd "$RUNNER_TEMP" && echo "a46a9ff7cdd720f7955854c78e95df13f4cfe6b80691b05f8654fe19e8267179  $archive" | sha256sum -c -)
           unzip -q "$RUNNER_TEMP/$archive" -d "$RUNNER_TEMP"
       - name: Build FormalGateFacts plugin
-        run: dotnet build plugin/FormalGateFacts.csproj -c Release --nologo -v quiet -p:DafnyHome="$(readlink -f "$PROVRIGHT_DAFNY_HOME")" -o .build/provright-plugin
+        run: dotnet build plugin/FormalGateFacts.csproj -c Release --nologo -v quiet -p:DafnyHome="$(readlink -f "$RUNNER_TEMP/dafny")" -o .build/provright-plugin
       - name: Run unit tests
         run: go test ./... -count=1 -timeout 30m
       - name: Run race tests
@@ -40,9 +39,9 @@ jobs:
       - name: Run govulncheck
         run: go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
       - name: Run live 119-case conformance
-        run: PROVRIGHT_DAFNY="$PROVRIGHT_DAFNY_HOME/dafny" PROVRIGHT_PLUGIN="$PWD/.build/provright-plugin/FormalGateFacts.dll" PROVRIGHT_UPDATE=0 go test ./internal/gate -run '^TestCorpusLiveDafny$' -count=1
+        run: PROVRIGHT_DAFNY="$RUNNER_TEMP/dafny/dafny" PROVRIGHT_PLUGIN="$PWD/.build/provright-plugin/FormalGateFacts.dll" PROVRIGHT_UPDATE=0 go test ./internal/gate -run '^TestCorpusLiveDafny$' -count=1
       - name: Run live CLI and runner tests
-        run: PROVRIGHT_DAFNY="$PROVRIGHT_DAFNY_HOME/dafny" PROVRIGHT_PLUGIN="$PWD/.build/provright-plugin/FormalGateFacts.dll" PROVRIGHT_UPDATE=0 go test ./cmd/provright ./cmd/provright-corpus -count=1
+        run: PROVRIGHT_DAFNY="$RUNNER_TEMP/dafny/dafny" PROVRIGHT_PLUGIN="$PWD/.build/provright-plugin/FormalGateFacts.dll" PROVRIGHT_UPDATE=0 go test ./cmd/provright ./cmd/provright-corpus -count=1
       - name: Build release bundle
         run: |
           set -eu
