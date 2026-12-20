@@ -302,7 +302,7 @@ go run ./cmd/releasebundle \
 matches the commit of `-tag`. Each clean pass copies the Go source, corpus, and plugin source into
 its own temporary tree and uses isolated `GOCACHE`, `GOPATH`, and `GOMODCACHE` directories with
 `GOFLAGS`, `GOEXPERIMENT`, `GOWORK`, `GOTOOLCHAIN`, and `GOENV` sanitized, and inherited
-`GOAMD64`, `GOARM`, `GOARM64`, `GOMIPS`, `GOMIPS64`, `GOPPC64`, `GORISCV64`, `GOWASM`,
+`GO386`, `GOAMD64`, `GOARM`, `GOARM64`, `GOMIPS`, `GOMIPS64`, `GOPPC64`, `GORISCV64`, `GOWASM`,
 `GOFIPS140`, and `GODEBUG` removed so target-feature defaults come from the pinned Go
 toolchain. It cannot be combined with `-plugin-dll`. Outputs produced by the verified
 two-clean-build gate record

@@ -1,11 +1,9 @@
 package corpus
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"maps"
 	"os"
@@ -15,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/dostark/provright/internal/profiles"
+	"github.com/dostark/provright/internal/strictjson"
 )
 
 const (
@@ -336,19 +335,7 @@ func rejectNonRegularTree(root string) error {
 }
 
 func decodeStrictJSON(data []byte, into any, label string) error {
-	if err := checkDuplicateJSONKeys(data); err != nil {
-		return fmt.Errorf("decode %s: %w", label, err)
-	}
-	decoder := json.NewDecoder(bytes.NewReader(data))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(into); err != nil {
-		return fmt.Errorf("decode %s: %w", label, err)
-	}
-	var trailing any
-	if err := decoder.Decode(&trailing); !errors.Is(err, io.EOF) {
-		return fmt.Errorf("decode %s: trailing data", label)
-	}
-	return nil
+	return strictjson.Decode(data, into, label)
 }
 
 func parseMigrationTable(root string) ([]migrationRow, error) {

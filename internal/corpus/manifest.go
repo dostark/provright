@@ -6,12 +6,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"path"
 	"regexp"
 	"strings"
 
 	"github.com/dostark/provright/internal/profiles"
+	"github.com/dostark/provright/internal/strictjson"
 )
 
 // Verdict is the expected gate outcome for a corpus case.
@@ -78,8 +78,8 @@ type CaseManifest struct {
 // DecodeCaseManifest decodes and validates one case manifest document.
 func DecodeCaseManifest(data []byte) (CaseManifest, error) {
 	var manifest CaseManifest
-	if err := checkDuplicateJSONKeys(data); err != nil {
-		return manifest, fmt.Errorf("decode case manifest: %w", err)
+	if err := strictjson.Decode(data, &manifest, "case manifest"); err != nil {
+		return manifest, err
 	}
 	required := []string{
 		"schema_version", "id", "description", "base", "profiles", "expected",
@@ -87,15 +87,6 @@ func DecodeCaseManifest(data []byte) (CaseManifest, error) {
 	}
 	if err := requireFields(data, required, "case manifest"); err != nil {
 		return manifest, err
-	}
-	decoder := json.NewDecoder(bytes.NewReader(data))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&manifest); err != nil {
-		return manifest, fmt.Errorf("decode case manifest: %w", err)
-	}
-	var trailing any
-	if err := decoder.Decode(&trailing); !errors.Is(err, io.EOF) {
-		return manifest, errors.New("decode case manifest: trailing data")
 	}
 	if manifest.SchemaVersion != 1 {
 		return manifest, fmt.Errorf("case manifest schema_version = %d, want 1", manifest.SchemaVersion)
@@ -198,55 +189,5 @@ func requireFields(data []byte, required []string, label string) error {
 }
 
 func checkDuplicateJSONKeys(data []byte) error {
-	decoder := json.NewDecoder(bytes.NewReader(data))
-	var walk func() error
-	walk = func() error {
-		token, err := decoder.Token()
-		if err != nil {
-			return err
-		}
-		delim, ok := token.(json.Delim)
-		if !ok {
-			return nil
-		}
-		switch delim {
-		case '{':
-			seen := map[string]bool{}
-			for decoder.More() {
-				keyToken, err := decoder.Token()
-				if err != nil {
-					return err
-				}
-				key, ok := keyToken.(string)
-				if !ok {
-					return fmt.Errorf("object key is not a string")
-				}
-				if seen[key] {
-					return fmt.Errorf("duplicate key %q", key)
-				}
-				seen[key] = true
-				if err := walk(); err != nil {
-					return err
-				}
-			}
-			_, err := decoder.Token()
-			return err
-		case '[':
-			for decoder.More() {
-				if err := walk(); err != nil {
-					return err
-				}
-			}
-			_, err := decoder.Token()
-			return err
-		}
-		return nil
-	}
-	if err := walk(); err != nil {
-		if errors.Is(err, io.EOF) {
-			return nil
-		}
-		return err
-	}
-	return nil
+	return strictjson.CheckDuplicateKeys(data)
 }

@@ -2,6 +2,7 @@ package corpus
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 )
 
@@ -89,6 +90,77 @@ func TestDecodeCaseManifestValidAndInvalid(t *testing.T) {
 			}
 			if err == nil {
 				t.Fatalf("DecodeCaseManifest() = %+v, want error", got)
+			}
+		})
+	}
+}
+
+func TestDecodeCaseManifestRejectsCaseAliasesAndStrictJSONViolations(t *testing.T) {
+	t.Parallel()
+	base := `"id":"sample_case","description":"A valid case.","base":"runlifecycle","profiles":["core-soundness"],"expected":"allow","expected_checks":[],"attack_class":"a","requires_live":false`
+	tests := []struct {
+		name string
+		data []byte
+		want string
+	}{
+		{
+			name: "valid",
+			data: []byte(`{"schema_version":1,` + base + `}`),
+		},
+		{
+			name: "duplicate_case_alias",
+			data: []byte(`{"schema_version":1,"Schema_Version":1,` + base + `}`),
+			want: "duplicate",
+		},
+		{
+			name: "single_schema_alias",
+			data: []byte(`{"Schema_Version":1,` + base + `}`),
+			want: "unknown",
+		},
+		{
+			name: "single_expected_checks_alias",
+			data: []byte(`{"schema_version":1,"id":"sample_case","description":"A valid case.","base":"runlifecycle","profiles":["core-soundness"],"expected":"allow","Expected_Checks":[],"attack_class":"a","requires_live":false}`),
+			want: "unknown",
+		},
+		{
+			name: "nested_symlink_duplicate_alias",
+			data: []byte(`{"schema_version":1,` + base + `,"symlink":{"name":"alias.dfy","Name":"alias.dfy","target":"runlifecycle.dfy"}}`),
+			want: "duplicate",
+		},
+		{
+			name: "nested_symlink_single_alias",
+			data: []byte(`{"schema_version":1,` + base + `,"symlink":{"Name":"alias.dfy","target":"runlifecycle.dfy"}}`),
+			want: "unknown",
+		},
+		{
+			name: "unknown_field",
+			data: []byte(`{"schema_version":1,` + base + `,"extra":true}`),
+			want: "unknown",
+		},
+		{
+			name: "trailing_data",
+			data: []byte(`{"schema_version":1,` + base + `} {}`),
+			want: "trailing",
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			got, err := DecodeCaseManifest(tc.data)
+			if tc.want == "" {
+				if err != nil {
+					t.Fatalf("DecodeCaseManifest() error = %v", err)
+				}
+				if got.SchemaVersion != 1 || got.ID != "sample_case" {
+					t.Fatalf("DecodeCaseManifest() = %+v", got)
+				}
+				return
+			}
+			if err == nil {
+				t.Fatalf("DecodeCaseManifest() = %+v, want error containing %q", got, tc.want)
+			}
+			if !strings.Contains(strings.ToLower(err.Error()), tc.want) {
+				t.Fatalf("DecodeCaseManifest() error = %v, want substring %q", err, tc.want)
 			}
 		})
 	}

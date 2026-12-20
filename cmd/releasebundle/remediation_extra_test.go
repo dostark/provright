@@ -393,6 +393,7 @@ func TestReproducibilityGateSourceAndEnvironmentChecks(t *testing.T) {
 
 	t.Run("environment_sanitized", func(t *testing.T) {
 		hostileArchFeatureEnv := map[string]string{
+			"GO386":     "softfloat",
 			"GOAMD64":   "v3",
 			"GOARM":     "5",
 			"GOARM64":   "v9.0",

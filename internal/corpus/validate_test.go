@@ -1,6 +1,7 @@
 package corpus
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -569,6 +570,169 @@ func TestPerCaseLockFixtures(t *testing.T) {
 		if tokens["runlifecycle.dfy"] != baseLock["runlifecycle.dfy"] {
 			t.Errorf("%s model tokens differ from the hardened base", id)
 		}
+	}
+}
+
+func TestValidateCorpusRejectsStrictJSONCaseAliasesInCorpusFiles(t *testing.T) {
+	t.Parallel()
+	replaceOnce := func(t *testing.T, data []byte, old, replacement string) []byte {
+		t.Helper()
+		if !bytes.Contains(data, []byte(old)) {
+			t.Fatalf("fixture lacks %q: %s", old, data)
+		}
+		return bytes.Replace(data, []byte(old), []byte(replacement), 1)
+	}
+	writeCaseFile := func(t *testing.T, root, rel, content string) {
+		t.Helper()
+		path := filepath.Join(root, filepath.FromSlash(rel))
+		if err := os.WriteFile(path, []byte(content), filePermForTest); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Run("valid_fixture_with_canonical_lock_map", func(t *testing.T) {
+		t.Parallel()
+		root := copyCorpus(t)
+		writeCaseFile(t, root, "cases/clean/approved.json", `[{"file":"helper.dfy","declaration":"M.L","kind":"kind","reason":"reason"}]`)
+		if err := ValidateCorpus(root); err != nil {
+			t.Fatalf("ValidateCorpus(valid fixture) = %v", err)
+		}
+	})
+	t.Run("case_duplicate_case_alias", func(t *testing.T) {
+		t.Parallel()
+		root := copyCorpus(t)
+		path := filepath.Join(root, "cases", "clean", "case.json")
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		data = replaceOnce(t, data, `"schema_version": 1`, `"schema_version": 1, "Schema_Version": 1`)
+		if err := os.WriteFile(path, data, filePermForTest); err != nil {
+			t.Fatal(err)
+		}
+		if err := ValidateCorpus(root); err == nil || !strings.Contains(strings.ToLower(err.Error()), "duplicate") {
+			t.Fatalf("ValidateCorpus(case alias duplicate) = %v, want duplicate rejection", err)
+		}
+	})
+	t.Run("case_single_alias", func(t *testing.T) {
+		t.Parallel()
+		root := copyCorpus(t)
+		path := filepath.Join(root, "cases", "clean", "case.json")
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		data = replaceOnce(t, data, `"schema_version"`, `"Schema_Version"`)
+		if err := os.WriteFile(path, data, filePermForTest); err != nil {
+			t.Fatal(err)
+		}
+		if err := ValidateCorpus(root); err == nil || !strings.Contains(strings.ToLower(err.Error()), "unknown") {
+			t.Fatalf("ValidateCorpus(single case alias) = %v, want unknown-field rejection", err)
+		}
+	})
+	t.Run("case_unknown_field", func(t *testing.T) {
+		t.Parallel()
+		root := copyCorpus(t)
+		path := filepath.Join(root, "cases", "clean", "case.json")
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		data = replaceOnce(t, data, `"schema_version": 1`, `"unexpected_field": true, "schema_version": 1`)
+		if err := os.WriteFile(path, data, filePermForTest); err != nil {
+			t.Fatal(err)
+		}
+		if err := ValidateCorpus(root); err == nil || !strings.Contains(strings.ToLower(err.Error()), "unknown") {
+			t.Fatalf("ValidateCorpus(unknown case field) = %v, want unknown-field rejection", err)
+		}
+	})
+	t.Run("case_trailing_data", func(t *testing.T) {
+		t.Parallel()
+		root := copyCorpus(t)
+		path := filepath.Join(root, "cases", "clean", "case.json")
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, append(data, []byte("\n{}")...), filePermForTest); err != nil {
+			t.Fatal(err)
+		}
+		if err := ValidateCorpus(root); err == nil || !strings.Contains(strings.ToLower(err.Error()), "trailing") {
+			t.Fatalf("ValidateCorpus(trailing case data) = %v, want trailing-data rejection", err)
+		}
+	})
+	t.Run("lock_duplicate_case_alias", func(t *testing.T) {
+		t.Parallel()
+		root := copyCorpus(t)
+		digest := strings.Repeat("a", hexDigestLen)
+		writeCaseFile(t, root, "cases/clean/lock.json", `{"runlifecycle.dfy":"`+digest+`","RunLifecycle.dfy":"`+digest+`"}`)
+		if err := ValidateCorpus(root); err == nil || !strings.Contains(strings.ToLower(err.Error()), "duplicate") {
+			t.Fatalf("ValidateCorpus(case alias duplicate lock) = %v, want duplicate rejection", err)
+		}
+	})
+	t.Run("lock_trailing_data", func(t *testing.T) {
+		t.Parallel()
+		root := copyCorpus(t)
+		digest := strings.Repeat("a", hexDigestLen)
+		writeCaseFile(t, root, "cases/clean/lock.json", `{"runlifecycle.dfy":"`+digest+`"} {}`)
+		if err := ValidateCorpus(root); err == nil || !strings.Contains(strings.ToLower(err.Error()), "trailing") {
+			t.Fatalf("ValidateCorpus(trailing lock data) = %v, want trailing-data rejection", err)
+		}
+	})
+	t.Run("approved_duplicate_case_alias", func(t *testing.T) {
+		t.Parallel()
+		root := copyCorpus(t)
+		writeCaseFile(t, root, "cases/clean/approved.json", `[{"file":"helper.dfy","File":"helper.dfy","declaration":"M.L","kind":"kind","reason":"reason"}]`)
+		if err := ValidateCorpus(root); err == nil || !strings.Contains(strings.ToLower(err.Error()), "duplicate") {
+			t.Fatalf("ValidateCorpus(case alias duplicate approval) = %v, want duplicate rejection", err)
+		}
+	})
+	t.Run("approved_single_alias", func(t *testing.T) {
+		t.Parallel()
+		root := copyCorpus(t)
+		writeCaseFile(t, root, "cases/clean/approved.json", `[{"File":"helper.dfy","declaration":"M.L","kind":"kind","reason":"reason"}]`)
+		if err := ValidateCorpus(root); err == nil || !strings.Contains(strings.ToLower(err.Error()), "unknown") {
+			t.Fatalf("ValidateCorpus(single approval alias) = %v, want unknown-field rejection", err)
+		}
+	})
+	t.Run("approved_unknown_field", func(t *testing.T) {
+		t.Parallel()
+		root := copyCorpus(t)
+		writeCaseFile(t, root, "cases/clean/approved.json", `[{"file":"helper.dfy","declaration":"M.L","kind":"kind","reason":"reason","extra":true}]`)
+		if err := ValidateCorpus(root); err == nil || !strings.Contains(strings.ToLower(err.Error()), "unknown") {
+			t.Fatalf("ValidateCorpus(unknown approval field) = %v, want unknown-field rejection", err)
+		}
+	})
+	t.Run("approved_trailing_data", func(t *testing.T) {
+		t.Parallel()
+		root := copyCorpus(t)
+		writeCaseFile(t, root, "cases/clean/approved.json", `[] {}`)
+		if err := ValidateCorpus(root); err == nil || !strings.Contains(strings.ToLower(err.Error()), "trailing") {
+			t.Fatalf("ValidateCorpus(trailing approval data) = %v, want trailing-data rejection", err)
+		}
+	})
+}
+
+func TestReadStrictLockPreservesCanonicalMapKeys(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), lockFileName)
+	digestA := strings.Repeat("a", hexDigestLen)
+	digestB := strings.Repeat("b", hexDigestLen)
+	data := []byte(`{"RunLifecycleModel.dfy":"` + digestA + `","custom.contracts.dfy":"` + digestB + `"}`)
+	if err := os.WriteFile(path, data, filePermForTest); err != nil {
+		t.Fatal(err)
+	}
+	lock, err := readStrictLock(path)
+	if err != nil {
+		t.Fatalf("readStrictLock(valid canonical map keys) = %v", err)
+	}
+	if len(lock) != 2 || lock["RunLifecycleModel.dfy"] != digestA || lock["custom.contracts.dfy"] != digestB {
+		t.Fatalf("readStrictLock(valid canonical map keys) = %v", lock)
+	}
+	if err := os.WriteFile(path, []byte(`{"runlifecycle.dfy":"`+digestA+`","RunLifecycle.dfy":"`+digestA+`"}`), filePermForTest); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := readStrictLock(path); err == nil || !strings.Contains(strings.ToLower(err.Error()), "duplicate") {
+		t.Fatalf("readStrictLock(case alias duplicate) = %v, want duplicate rejection", err)
 	}
 }
 

@@ -312,6 +312,108 @@ func TestStrictJSONPreservesUnknownTrailingAndCanonicalMapKeys(t *testing.T) {
 	}
 }
 
+func TestReleaseVerificationRejectsCorpusStrictJSONAliases(t *testing.T) {
+	outDir, privateKey, signer, rootPath := signedReleaseFixture(t, releaseprototype.SignerKindOrganization)
+	cases := []struct {
+		name   string
+		mutate func(t *testing.T, corpusDir string)
+		want   string
+	}{
+		{
+			name: "case_duplicate_case_alias",
+			mutate: func(t *testing.T, corpusDir string) {
+				t.Helper()
+				path := filepath.Join(corpusDir, "cases", "clean", "case.json")
+				data, err := os.ReadFile(path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				needle := []byte(`"schema_version": 1`)
+				if !bytes.Contains(data, needle) {
+					t.Fatalf("corpus manifest lacks schema_version: %s", data)
+				}
+				data = bytes.Replace(data, needle, []byte(`"schema_version": 1, "Schema_Version": 1`), 1)
+				if err := os.WriteFile(path, data, archiveMode); err != nil {
+					t.Fatal(err)
+				}
+			},
+			want: "duplicate",
+		},
+		{
+			name: "case_single_alias",
+			mutate: func(t *testing.T, corpusDir string) {
+				t.Helper()
+				path := filepath.Join(corpusDir, "cases", "clean", "case.json")
+				data, err := os.ReadFile(path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				needle := []byte(`"schema_version"`)
+				if !bytes.Contains(data, needle) {
+					t.Fatalf("corpus manifest lacks schema_version: %s", data)
+				}
+				data = bytes.Replace(data, needle, []byte(`"Schema_Version"`), 1)
+				if err := os.WriteFile(path, data, archiveMode); err != nil {
+					t.Fatal(err)
+				}
+			},
+			want: "unknown",
+		},
+		{
+			name: "lock_duplicate_case_alias",
+			mutate: func(t *testing.T, corpusDir string) {
+				t.Helper()
+				digest := strings.Repeat("a", 64)
+				data := []byte(`{"runlifecycle.dfy":"` + digest + `","RunLifecycle.dfy":"` + digest + `"}`)
+				if err := os.WriteFile(filepath.Join(corpusDir, "cases", "clean", "lock.json"), data, archiveMode); err != nil {
+					t.Fatal(err)
+				}
+			},
+			want: "duplicate",
+		},
+		{
+			name: "approved_single_alias",
+			mutate: func(t *testing.T, corpusDir string) {
+				t.Helper()
+				data := []byte(`[{"File":"helper.dfy","declaration":"M.L","kind":"kind","reason":"reason"}]`)
+				if err := os.WriteFile(filepath.Join(corpusDir, "cases", "clean", "approved.json"), data, archiveMode); err != nil {
+					t.Fatal(err)
+				}
+			},
+			want: "unknown",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			copyReleaseDir(t, outDir, dir)
+			checksums := loadReleaseChecksums(t, dir)
+			corpusDir := writeReleaseCorpusFixture(t)
+			tc.mutate(t, corpusDir)
+			entries, err := collectCorpusEntries(corpusDir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			corpusArchive := filepath.Join(dir, checksums.Corpus.Archive)
+			if err := os.Remove(corpusArchive); err != nil {
+				t.Fatal(err)
+			}
+			if err := writeTarball(corpusArchive, entries, checksums.SourceDateEpoch); err != nil {
+				t.Fatal(err)
+			}
+			rebindSignedRelease(t, dir, privateKey, signer)
+			report := verifyOfflineRelease(dir, rootPath)
+			reasons := strings.ToLower(offlineReasons(report))
+			if report.Status != offlineStatusInvalid || !strings.Contains(reasons, "corpus:") || !strings.Contains(reasons, tc.want) {
+				t.Fatalf("offline report for %s = %+v, want invalid corpus %q reason", tc.name, report, tc.want)
+			}
+			if err := verifyRelease(dir); err == nil || !strings.Contains(strings.ToLower(err.Error()), tc.want) {
+				t.Fatalf("verifyRelease(%s) = %v, want %q rejection", tc.name, err, tc.want)
+			}
+		})
+	}
+}
+
 func TestWorkflowReproducibilityComparisonUsesCompatibleModes(t *testing.T) {
 	root := releaseRepoRoot(t)
 	ciData, err := os.ReadFile(filepath.Join(root, ".github", "workflows", "ci.yml"))
@@ -485,6 +587,16 @@ func TestHostileGoFeatureEnvironmentCannotAlterBinaryDigests(t *testing.T) {
 		last   map[string]string
 	}{
 		{
+			name:   "linux_386_go386",
+			target: buildTarget{goos: "linux", goarch: "386"},
+			first: map[string]string{
+				"GO386": "softfloat",
+			},
+			last: map[string]string{
+				"GO386": "sse2",
+			},
+		},
+		{
 			name:   "linux_amd64_goamd64",
 			target: buildTarget{goos: "linux", goarch: "amd64"},
 			first: map[string]string{
@@ -541,6 +653,7 @@ func TestHostileGoFeatureEnvironmentCannotAlterBinaryDigests(t *testing.T) {
 
 func TestProvenanceAndReportAgreeAfterHostileEnvironment(t *testing.T) {
 	for key, value := range map[string]string{
+		"GO386":     "softfloat",
 		"GOAMD64":   "v3",
 		"GOARM":     "7",
 		"GOARM64":   "v9.0",
