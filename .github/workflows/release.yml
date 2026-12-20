@@ -37,6 +37,11 @@ jobs:
           curl -fsSL -o "$RUNNER_TEMP/$archive" "https://github.com/dafny-lang/dafny/releases/download/v4.11.0/$archive"
           (cd "$RUNNER_TEMP" && echo "a46a9ff7cdd720f7955854c78e95df13f4cfe6b80691b05f8654fe19e8267179  $archive" | sha256sum -c -)
           unzip -q "$RUNNER_TEMP/$archive" -d "$RUNNER_TEMP"
+      - name: Install pinned goimports
+        run: |
+          set -eu
+          go install golang.org/x/tools/cmd/goimports@v0.53.0
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
       - name: Build FormalGateFacts plugin
         run: dotnet build plugin/FormalGateFacts.csproj -c Release --nologo -v quiet -p:DafnyHome="$(readlink -f "$RUNNER_TEMP/dafny")" -o .build/provright-plugin
       - name: Run unit tests

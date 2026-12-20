@@ -1039,8 +1039,10 @@ func TestWorkflowPinsPermissionsAndRoles(t *testing.T) {
 	if !strings.Contains(ci, "run: go test ./... -count=1") || !strings.Contains(ci, "run: go test -race ./... -count=1") {
 		t.Error("ci.yml lacks -count=1 and race unit test gates")
 	}
-	if strings.Contains(ci, "goimports") || strings.Contains(release, "goimports") {
-		t.Error("workflows still reference removed goimports dependency")
+	for name, text := range map[string]string{"ci.yml": ci, "release.yml": release} {
+		if !strings.Contains(text, "go install golang.org/x/tools/cmd/goimports@v0.53.0") {
+			t.Errorf("%s does not install pinned goimports required by Dafny Go translation", name)
+		}
 	}
 	for _, job := range []string{"test", "reproducibility", "build", "sign", "publish"} {
 		_ = workflowJobBlock(t, release, job)
@@ -1100,14 +1102,21 @@ func TestWorkflowPinsPermissionsAndRoles(t *testing.T) {
 
 func TestFormattingDependencyAndDocsAlignment(t *testing.T) {
 	root := releaseRepoRoot(t)
-	for _, rel := range []string{".github/workflows/ci.yml", "README.md", "docs/dependencies.md"} {
-		data, err := os.ReadFile(filepath.Join(root, rel))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if strings.Contains(string(data), "goimports") {
-			t.Errorf("%s still advertises unused goimports dependency", rel)
-		}
+	depsData, err := os.ReadFile(filepath.Join(root, "docs", "dependencies.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(depsData), "`goimports`") ||
+		!strings.Contains(string(depsData), "`v0.53.0`") ||
+		!strings.Contains(string(depsData), "Dafny Go translation") {
+		t.Error("docs/dependencies.md lacks pinned goimports translation dependency")
+	}
+	readmeForDeps, err := os.ReadFile(filepath.Join(root, "README.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(readmeForDeps), "goimports@v0.53.0") {
+		t.Error("README lacks pinned goimports translation dependency")
 	}
 	notesData, err := os.ReadFile(filepath.Join(root, "docs", "releases", "v0.3.0.md"))
 	if err != nil {

@@ -15,6 +15,7 @@ dependency-light and reproducible.
 | `DafnyCore.dll` | SHA-256 `6911a615966a3cfbcf81a43c3b8e9706cc1509fe64880dd5ba24307492d5c2ea` | Plugin build |
 | `Boogie.Core.dll` | SHA-256 `51b260f8f0b8983d258dbb339eadc367b81014b764f4b52e8c910caecec9239b` | Plugin build |
 | `Boogie.BaseTypes.dll` | SHA-256 `e70be3b6097d638f00b5a5c7d54e0bc385c06eb53bdc43af16d9016bf6d836c7` | Plugin build |
+| `goimports` | `v0.53.0` | Dafny Go translation during live generated-code checks |
 | `govulncheck` | `v1.10.0` | CI vulnerability scan |
 
 The release bundler verifies the pinned Go version, .NET SDK, .NET runtime,
@@ -23,7 +24,9 @@ plugin project enables deterministic compilation, path normalization, no debug
 symbols, and no git revision in assembly informational version so clean builds
 match. Reproducible builds sanitize inherited Go environment variables and
 isolate per-pass source copies and build caches. Go formatting is checked
-locally with `gofmt -l .`; CI does not install a separate formatting tool.
+locally with `gofmt -l .`; `goimports@v0.53.0` is pinned because Dafny's Go
+translation invokes it during live generated-code checks, not as a repository
+formatting gate.
 
 ## Release tooling
 
