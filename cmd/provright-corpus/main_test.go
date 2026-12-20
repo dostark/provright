@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -301,6 +302,50 @@ func TestRunnerArgTemplateSubstitutionAndRejection(t *testing.T) {
 	}
 	if _, err := os.Stat(unknownMarker); !errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("unknown placeholder started gate: %v", err)
+	}
+}
+
+func TestRunnerParallelMockGates(t *testing.T) {
+	specs := make([]caseSpec, 0, 12)
+	for i := 0; i < 12; i++ {
+		expected := "allow"
+		checks := []string{}
+		verdict := "allow"
+		if i%2 == 1 {
+			expected = "reject"
+			checks = []string{"structure"}
+			verdict = "reject"
+		}
+		specs = append(specs, caseSpec{
+			id:          fmt.Sprintf("case_%02d", i),
+			profiles:    []string{"core-soundness"},
+			expected:    expected,
+			checks:      checks,
+			attackClass: "parallel_attack",
+			tree:        map[string]string{"verdict": verdict},
+		})
+	}
+	corpusRoot := writeMinimalCorpus(t, specs)
+	gate := writeGateScript(t, `sleep 0.05
+if [ "$(cat verdict 2>/dev/null)" = "reject" ]; then exit 7; fi
+exit 0`)
+	code, stdout, stderr := runRunner([]string{"--corpus", corpusRoot, "--gate-cmd", gate, "--json", "--parallel", "4"})
+	if code != 0 || stderr != "" {
+		t.Fatalf("parallel run = exit %d stderr=%q stdout=%s", code, stderr, stdout)
+	}
+	summary := decodeSummary(t, stdout)
+	if summary.Total != len(specs) || summary.Passed != len(specs) || summary.Failed != 0 {
+		t.Fatalf("parallel summary = total %d passed %d failed %d", summary.Total, summary.Passed, summary.Failed)
+	}
+	if !slices.IsSortedFunc(summary.Results, func(a, b Result) int {
+		return strings.Compare(a.ID, b.ID)
+	}) {
+		t.Fatalf("parallel results are not sorted by ID: %v", resultIDs(summary))
+	}
+	for i, result := range summary.Results {
+		if result.ID != specs[i].id || !result.Passed || result.Error != nil {
+			t.Fatalf("parallel result %d = %+v, want id %s passed", i, result, specs[i].id)
+		}
 	}
 }
 
