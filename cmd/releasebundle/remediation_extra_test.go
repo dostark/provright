@@ -1039,6 +1039,9 @@ func TestWorkflowPinsPermissionsAndRoles(t *testing.T) {
 	if !strings.Contains(ci, "run: go test ./... -count=1") || !strings.Contains(ci, "run: go test -race ./... -count=1") {
 		t.Error("ci.yml lacks -count=1 and race unit test gates")
 	}
+	if !strings.Contains(ci, "GOMAXPROCS: \"4\"") || !strings.Contains(ci, "go test -race ./... -count=1 -parallel 4") {
+		t.Error("ci.yml race gate does not force parallel scheduling for single-core runners")
+	}
 	for name, text := range map[string]string{"ci.yml": ci, "release.yml": release} {
 		if !strings.Contains(text, "go install golang.org/x/tools/cmd/goimports@v0.53.0") {
 			t.Errorf("%s does not install pinned goimports required by Dafny Go translation", name)
@@ -1061,6 +1064,9 @@ func TestWorkflowPinsPermissionsAndRoles(t *testing.T) {
 	if !strings.Contains(testJob, "run: go test ./... -count=1") ||
 		!strings.Contains(testJob, "run: go test -race ./... -count=1") {
 		t.Error("release test job lacks -count=1 and race gates")
+	}
+	if !strings.Contains(testJob, "GOMAXPROCS: \"4\"") || !strings.Contains(testJob, "go test -race ./... -count=1 -parallel 4") {
+		t.Error("release test job race gate does not force parallel scheduling for single-core runners")
 	}
 	if !strings.Contains(buildJob, "-verify dist -structural") ||
 		!strings.Contains(signJob, "-verify dist -structural") ||

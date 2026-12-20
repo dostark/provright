@@ -444,7 +444,8 @@ CI runs on every push and pull request on fixed `ubuntu-24.04` runners with acti
 full commit SHAs, pinned Go `1.27.5`, .NET `8.0.415` (runtime `8.0.21`), Dafny `4.11.0`
 (verified archive SHA-256 `a46a9ff7cdd720f7955854c78e95df13f4cfe6b80691b05f8654fe19e8267179`),
 `goimports@v0.53.0`, and `govulncheck@v1.10.0`. It runs offline unit tests with `-count=1`, race tests with
-`-count=1`, vulnerability scanning, live 119-case conformance, and live reference-gate CLI and
+`-count=1`, `GOMAXPROCS=4`, and `-parallel=4` so concurrency is exercised even on a single-core
+runner, vulnerability scanning, live 119-case conformance, and live reference-gate CLI and
 black-box runner tests with `PROVRIGHT_DAFNY`, `PROVRIGHT_PLUGIN`, and `PROVRIGHT_UPDATE=0`, then
 builds the release bundle with epoch `1704067200` and builds two independent reproducible release
 bundles from source with the reproducibility gate. CI diffs the two reproducible outputs (both
