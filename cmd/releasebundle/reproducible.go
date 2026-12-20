@@ -620,6 +620,9 @@ func buildCleanPlugin(workRoot, pluginSource, dafnyHome string) (pluginBuildResu
 	if err := copyPluginSources(pluginSource, sourceDir); err != nil {
 		return pluginBuildResult{}, err
 	}
+	if err := copyPluginSdkPolicy(pluginSource, sourceDir); err != nil {
+		return pluginBuildResult{}, err
+	}
 	if err := os.MkdirAll(outputDir, dirMode); err != nil {
 		return pluginBuildResult{}, fmt.Errorf("create plugin output directory: %w", err)
 	}
@@ -845,6 +848,21 @@ func copyRegularTree(sourceDir, destDir string, skipObjBin bool) error {
 		}
 		return os.WriteFile(target, data, archiveMode)
 	})
+}
+
+func copyPluginSdkPolicy(pluginSource, sourceDir string) error {
+	root := filepath.Dir(filepath.Clean(pluginSource))
+	data, err := os.ReadFile(filepath.Join(root, "global.json"))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("read pinned .NET SDK global.json: %w", err)
+	}
+	if err := os.WriteFile(filepath.Join(sourceDir, "global.json"), data, archiveMode); err != nil {
+		return fmt.Errorf("copy pinned .NET SDK global.json: %w", err)
+	}
+	return nil
 }
 
 func copyPluginSources(sourceDir, destDir string) error {

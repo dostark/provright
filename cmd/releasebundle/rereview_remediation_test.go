@@ -845,3 +845,22 @@ func TestOfflineReportReasonRedactionPreservesRelativePathText(t *testing.T) {
 		}
 	})
 }
+
+func TestDotnetSDKGlobalJSONPinsExactVersion(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join(releaseRepoRoot(t), "global.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var config struct {
+		SDK struct {
+			Version     string `json:"version"`
+			RollForward string `json:"rollForward"`
+		} `json:"sdk"`
+	}
+	if err := decodeStrictJSON(data, &config, "global.json"); err != nil {
+		t.Fatal(err)
+	}
+	if config.SDK.Version != pinnedDotnetSDKVersion || config.SDK.RollForward != "disable" {
+		t.Fatalf("global.json SDK pin = %+v, want version %s rollForward disable", config.SDK, pinnedDotnetSDKVersion)
+	}
+}

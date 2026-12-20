@@ -123,7 +123,8 @@ go test ./... -count=1
 ```
 
 Build the fact extractor plugin against the pinned .NET SDK `8.0.415` (.NET runtime `8.0.21`)
-and Dafny `4.11.0` installation:
+and Dafny `4.11.0` installation. Root `global.json` pins SDK `8.0.415` with `rollForward`
+disabled:
 
 ```bash
 dotnet build plugin/FormalGateFacts.csproj -c Release \

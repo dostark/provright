@@ -9,7 +9,7 @@ dependency-light and reproducible.
 | --- | --- | --- |
 | Go toolchain | `1.27.5` (`go.mod`, enforced from `GOVERSION`) | Gate, conformance runner, release bundler |
 | Go module dependencies | None; `go.mod` lists only the module and Go version | Gate, conformance runner, release bundler |
-| .NET SDK | `8.0.415` | `FormalGateFacts.dll` plugin build |
+| .NET SDK | `8.0.415` (root `global.json`, `rollForward: disable`) | `FormalGateFacts.dll` plugin build |
 | .NET runtime | `8.0.21` (`Microsoft.NETCore.App`) | Plugin build and execution |
 | Dafny | `4.11.0`, verified archive SHA-256 `a46a9ff7cdd720f7955854c78e95df13f4cfe6b80691b05f8654fe19e8267179` | Plugin build and live conformance |
 | `DafnyCore.dll` | SHA-256 `6911a615966a3cfbcf81a43c3b8e9706cc1509fe64880dd5ba24307492d5c2ea` | Plugin build |

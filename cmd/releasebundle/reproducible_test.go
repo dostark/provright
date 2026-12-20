@@ -171,13 +171,20 @@ func TestReproducibleBuildsPluginArchive(t *testing.T) {
 		t.Skip("Dafny is not available; set PROVRIGHT_DAFNY_HOME or put dafny on PATH")
 	}
 	pluginSource := filepath.Join(releaseRepoRoot(t), "plugin")
-	first, err := buildCleanPlugin(t.TempDir(), pluginSource, dafnyHome)
+	firstRoot := t.TempDir()
+	secondRoot := t.TempDir()
+	first, err := buildCleanPlugin(firstRoot, pluginSource, dafnyHome)
 	if err != nil {
 		t.Fatalf("first clean plugin build: %v", err)
 	}
-	second, err := buildCleanPlugin(t.TempDir(), pluginSource, dafnyHome)
+	second, err := buildCleanPlugin(secondRoot, pluginSource, dafnyHome)
 	if err != nil {
 		t.Fatalf("second clean plugin build: %v", err)
+	}
+	for _, root := range []string{firstRoot, secondRoot} {
+		if _, err := os.Stat(filepath.Join(root, "plugin-src", "global.json")); err != nil {
+			t.Errorf("clean plugin source lacks pinned global.json: %v", err)
+		}
 	}
 	if !isHexDigest(first.DLLSHA256) || first.DLLSHA256 != second.DLLSHA256 {
 		t.Fatalf("plugin DLL digests differ: %s vs %s", first.DLLSHA256, second.DLLSHA256)
