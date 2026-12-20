@@ -53,7 +53,7 @@ jobs:
         run: |
           set -eu
           git tag -f v0.1.0 HEAD
-          go run ./cmd/releasebundle -version 0.1.0 -tag v0.1.0 -out "$RUNNER_TEMP/dist" -plugin-dll "$PWD/.build/provright-plugin/FormalGateFacts.dll" -source-date-epoch 1704067200
+          go run ./cmd/releasebundle -version 0.1.0 -tag v0.1.0 -out "$RUNNER_TEMP/dist" -plugin-dll "$PWD/.build/provright-plugin/FormalGateFacts.dll" -dafny-home "$RUNNER_TEMP/dafny" -source-date-epoch 1704067200
       - name: Verify reproducible release build
         run: |
           set -eu

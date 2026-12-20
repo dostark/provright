@@ -1042,6 +1042,15 @@ func TestWorkflowPinsPermissionsAndRoles(t *testing.T) {
 	if !strings.Contains(ci, "GOMAXPROCS: \"4\"") || !strings.Contains(ci, "go test -race ./... -count=1 -parallel 4") {
 		t.Error("ci.yml race gate does not force parallel scheduling for single-core runners")
 	}
+	buildStart := strings.Index(ci, "- name: Build release bundle")
+	verifyStart := strings.Index(ci, "- name: Verify reproducible release build")
+	if buildStart < 0 || verifyStart <= buildStart {
+		t.Fatal("ci.yml does not contain the build release bundle and reproducibility verification steps")
+	}
+	buildStep := ci[buildStart:verifyStart]
+	if !strings.Contains(buildStep, `-dafny-home "$RUNNER_TEMP/dafny"`) {
+		t.Error("ci.yml build release bundle step does not provide the pinned Dafny home for release metadata")
+	}
 	for name, text := range map[string]string{"ci.yml": ci, "release.yml": release} {
 		if !strings.Contains(text, "go install golang.org/x/tools/cmd/goimports@v0.53.0") {
 			t.Errorf("%s does not install pinned goimports required by Dafny Go translation", name)
