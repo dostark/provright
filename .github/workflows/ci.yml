@@ -62,12 +62,14 @@ jobs:
             -reproducible \
             -version 0.1.0 -tag v0.1.0 -out "$RUNNER_TEMP/dist-reproducible" \
             -plugin-source plugin \
+            -dafny-home "$RUNNER_TEMP/dafny" \
             -source-date-epoch 1704067200 \
             -report "$RUNNER_TEMP/reproducibility-report.json" > /dev/null
           go run ./cmd/releasebundle \
             -reproducible \
             -version 0.1.0 -tag v0.1.0 -out "$RUNNER_TEMP/dist-reproducible-2" \
             -plugin-source plugin \
+            -dafny-home "$RUNNER_TEMP/dafny" \
             -source-date-epoch 1704067200 \
             -report "$RUNNER_TEMP/reproducibility-report-2.json" > /dev/null
           diff -r "$RUNNER_TEMP/dist-reproducible" "$RUNNER_TEMP/dist-reproducible-2"

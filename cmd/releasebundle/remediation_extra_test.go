@@ -1044,12 +1044,17 @@ func TestWorkflowPinsPermissionsAndRoles(t *testing.T) {
 	}
 	buildStart := strings.Index(ci, "- name: Build release bundle")
 	verifyStart := strings.Index(ci, "- name: Verify reproducible release build")
-	if buildStart < 0 || verifyStart <= buildStart {
-		t.Fatal("ci.yml does not contain the build release bundle and reproducibility verification steps")
+	checksumsStart := strings.Index(ci, "- name: Verify release checksums and archives")
+	if buildStart < 0 || verifyStart <= buildStart || checksumsStart <= verifyStart {
+		t.Fatal("ci.yml does not contain the build release bundle, reproducibility verification, and checksum steps")
 	}
 	buildStep := ci[buildStart:verifyStart]
 	if !strings.Contains(buildStep, `-dafny-home "$RUNNER_TEMP/dafny"`) {
 		t.Error("ci.yml build release bundle step does not provide the pinned Dafny home for release metadata")
+	}
+	verifyStep := ci[verifyStart:checksumsStart]
+	if strings.Count(verifyStep, `-dafny-home "$RUNNER_TEMP/dafny"`) != 2 {
+		t.Error("ci.yml reproducible release builds do not both provide the pinned Dafny home")
 	}
 	for name, text := range map[string]string{"ci.yml": ci, "release.yml": release} {
 		if !strings.Contains(text, "go install golang.org/x/tools/cmd/goimports@v0.53.0") {
