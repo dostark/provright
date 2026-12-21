@@ -156,11 +156,11 @@ func dispatch(ctx context.Context, args []string, out io.Writer) error {
 	} else {
 		data, readErr := os.ReadFile(filepath.Clean(profilePath))
 		if readErr != nil {
-			return fmt.Errorf("%w: read gate profile: %v", errUsage, readErr)
+			return fmt.Errorf("%w: read gate profile: %v; hint: %s", errUsage, readErr, hintProfileRead)
 		}
 		profile, decodeErr := DecodeGateProfile(data)
 		if decodeErr != nil {
-			return fmt.Errorf("%w: %v", errUsage, decodeErr)
+			return fmt.Errorf("%w: %v; hint: %s", errUsage, decodeErr, hintProfileDecode)
 		}
 		opts.dafnyVersion = profile.DafnyVersion
 		opts.enabledProfiles = profileSet(profile.Profiles)

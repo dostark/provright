@@ -3,6 +3,12 @@ package gate
 // hintSeparator separates a problem message from its stable remediation hint.
 const hintSeparator = "; hint: "
 
+// hintProfileRead is the stable hint for an unreadable or missing -profile file.
+const hintProfileRead = "pass a readable strict GateProfile JSON file with -profile, or omit -profile to use the built-in defaults"
+
+// hintProfileDecode is the stable hint for a GateProfile document that fails strict decoding or validation.
+const hintProfileDecode = "fix the strict GateProfile JSON; the schema_version 1 fields are documented in README.md"
+
 // hints is the closed remediation-hint table for the 15 check IDs. Each hint is static printable
 // ASCII text with no machine paths or runtime interpolation; <Method> is literal notation.
 var hints = map[checkID]string{

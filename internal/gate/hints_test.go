@@ -221,6 +221,32 @@ func TestHintsHaveNoMachinePaths(t *testing.T) {
 		regexp.MustCompile(`(?i)AC-\d{3}`),
 		regexp.MustCompile(`(?i)DG-OD-\d+`),
 	}
+	checkHint := func(name, hint string) {
+		if hint == "" {
+			t.Errorf("hint for %q is empty", name)
+		}
+		for _, marker := range forbiddenLiterals {
+			if strings.Contains(hint, marker) {
+				t.Errorf("hint for %q contains forbidden marker %q: %q", name, marker, hint)
+			}
+		}
+		lower := strings.ToLower(hint)
+		for _, marker := range forbiddenFolded {
+			if strings.Contains(lower, marker) {
+				t.Errorf("hint for %q contains forbidden marker %q: %q", name, marker, hint)
+			}
+		}
+		for _, pattern := range internalIdentifiers {
+			if match := pattern.FindString(hint); match != "" {
+				t.Errorf("hint for %q contains internal identifier %q: %q", name, match, hint)
+			}
+		}
+		for i := 0; i < len(hint); i++ {
+			if b := hint[i]; b < 0x20 || b > 0x7e {
+				t.Errorf("hint for %q has non-printable-ASCII byte 0x%02x at offset %d: %q", name, b, i, hint)
+			}
+		}
+	}
 	ids := make([]checkID, 0, len(hints))
 	for id := range hints {
 		ids = append(ids, id)
@@ -230,28 +256,37 @@ func TestHintsHaveNoMachinePaths(t *testing.T) {
 		t.Fatal("hints table is empty")
 	}
 	for _, id := range ids {
-		hint := hints[id]
-		for _, marker := range forbiddenLiterals {
-			if strings.Contains(hint, marker) {
-				t.Errorf("hint for %q contains forbidden marker %q: %q", id, marker, hint)
+		checkHint(string(id), hints[id])
+	}
+	checkHint("hintProfileRead", hintProfileRead)
+	checkHint("hintProfileDecode", hintProfileDecode)
+}
+
+func TestProfileHintSuffixesAreStable(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name string
+		got  string
+		want string
+	}{
+		{
+			name: "hintProfileRead",
+			got:  hintProfileRead,
+			want: "pass a readable strict GateProfile JSON file with -profile, or omit -profile to use the built-in defaults",
+		},
+		{
+			name: "hintProfileDecode",
+			got:  hintProfileDecode,
+			want: "fix the strict GateProfile JSON; the schema_version 1 fields are documented in README.md",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			if tc.got != tc.want {
+				t.Errorf("%s = %q, want %q", tc.name, tc.got, tc.want)
 			}
-		}
-		lower := strings.ToLower(hint)
-		for _, marker := range forbiddenFolded {
-			if strings.Contains(lower, marker) {
-				t.Errorf("hint for %q contains forbidden marker %q: %q", id, marker, hint)
-			}
-		}
-		for _, pattern := range internalIdentifiers {
-			if match := pattern.FindString(hint); match != "" {
-				t.Errorf("hint for %q contains internal identifier %q: %q", id, match, hint)
-			}
-		}
-		for i := 0; i < len(hint); i++ {
-			if b := hint[i]; b < 0x20 || b > 0x7e {
-				t.Errorf("hint for %q has non-printable-ASCII byte 0x%02x at offset %d: %q", id, b, i, hint)
-			}
-		}
+		})
 	}
 }
 

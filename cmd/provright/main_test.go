@@ -6,13 +6,21 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
 	"github.com/dostark/provright/internal/corpus"
 )
 
-const liveFixtureModule = "example.com/formal/internal/verified/runlifecycle"
+const (
+	liveFixtureModule = "example.com/formal/internal/verified/runlifecycle"
+
+	profileReadHint   = "pass a readable strict GateProfile JSON file with -profile, or omit -profile to use the built-in defaults"
+	profileDecodeHint = "fix the strict GateProfile JSON; the schema_version 1 fields are documented in README.md"
+
+	gateUsageStderr = "provright: usage: provright check [-profile file] -plugin dll [-dafny path] [-lock file] [-approved file] [-go-module-name name] [-resource-limit n] <dafny-folder> | provright digest [-profile file] -plugin dll [-dafny path] <dafny-folder> | provright version\n"
+)
 
 func repoRootForGate(t *testing.T) string {
 	t.Helper()
@@ -377,5 +385,345 @@ func TestCheckAndDigestFlagsPreserveExistingBehavior(t *testing.T) {
 	code, _, stderr = runGate([]string{"check", "-plugin", plugin, "-dafny", dafny, refining.DafnyDir})
 	if code != 1 || !strings.Contains(stderr, "pass -go-module-name") {
 		t.Fatalf("go module refusal = exit %d stderr=%q", code, stderr)
+	}
+}
+
+func TestProfileReadErrorIncludesHintAndKeepsExit2(t *testing.T) {
+	t.Parallel()
+	temp := t.TempDir()
+	missing := filepath.Join(temp, "missing-profile.json")
+	code, stdout, stderr := runGate([]string{
+		"check", "-profile", missing, "-plugin", "p.dll", "-dafny", "dafny", temp,
+	})
+	if code != 2 {
+		t.Fatalf("missing profile exit = %d, want 2; stdout=%q stderr=%q", code, stdout, stderr)
+	}
+	if stdout != "" {
+		t.Errorf("missing profile stdout = %q, want empty", stdout)
+	}
+	if !strings.HasPrefix(stderr, "provright: usage: ") {
+		t.Errorf("missing profile stderr = %q, want provright: usage: prefix", stderr)
+	}
+	if !strings.Contains(stderr, "read gate profile:") {
+		t.Errorf("missing profile stderr = %q, want read gate profile context", stderr)
+	}
+	if !strings.HasSuffix(stderr, "; hint: "+profileReadHint+"\n") {
+		t.Errorf("missing profile stderr = %q, want suffix %q", stderr, "; hint: "+profileReadHint+"\n")
+	}
+	if strings.Contains(stderr, profileDecodeHint) {
+		t.Errorf("missing profile stderr = %q contains decode hint", stderr)
+	}
+}
+
+func TestProfileDecodeErrorsIncludeHintAndKeepExit2(t *testing.T) {
+	t.Parallel()
+	writeRaw := func(t *testing.T, data []byte) string {
+		t.Helper()
+		path := filepath.Join(t.TempDir(), "profile.json")
+		if err := os.WriteFile(path, data, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	cases := []struct {
+		name        string
+		profile     func(t *testing.T) string
+		wantContext string
+	}{
+		{
+			name:        "malformed_json",
+			profile:     func(t *testing.T) string { return writeRaw(t, []byte("{")) },
+			wantContext: "decode gate profile:",
+		},
+		{
+			name: "duplicate_key_profiles",
+			profile: func(t *testing.T) string {
+				data, err := json.Marshal(defaultProfileMap())
+				if err != nil {
+					t.Fatal(err)
+				}
+				return writeRaw(t, append([]byte(`{"profiles":["core-soundness"],`), data[1:]...))
+			},
+			wantContext: `duplicate key "profiles"`,
+		},
+		{
+			name: "unknown_field",
+			profile: func(t *testing.T) string {
+				return writeProfileFile(t, map[string]any{"unknown_field": true})
+			},
+			wantContext: `unknown field "unknown_field"`,
+		},
+		{
+			name: "missing_required_field",
+			profile: func(t *testing.T) string {
+				profile := defaultProfileMap()
+				delete(profile, "dafny_version")
+				data, err := json.Marshal(profile)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return writeRaw(t, data)
+			},
+			wantContext: `missing required field "dafny_version"`,
+		},
+		{
+			name: "null_required_field",
+			profile: func(t *testing.T) string {
+				return writeProfileFile(t, map[string]any{"dafny_version": nil})
+			},
+			wantContext: `required field "dafny_version" is null`,
+		},
+		{
+			name: "unknown_profile",
+			profile: func(t *testing.T) string {
+				return writeProfileFile(t, map[string]any{"profiles": []string{"unknown-profile"}})
+			},
+			wantContext: `unknown profile "unknown-profile"`,
+		},
+		{
+			name: "contradictory_backend",
+			profile: func(t *testing.T) string {
+				return writeProfileFile(t, map[string]any{
+					"profiles":       []string{"codegen-go"},
+					"target_backend": "none",
+				})
+			},
+			wantContext: "codegen-go requires target_backend go",
+		},
+	}
+	dir := t.TempDir()
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			profile := tc.profile(t)
+			code, stdout, stderr := runGate([]string{
+				"check", "-profile", profile, "-plugin", "p.dll", "-dafny", "dafny", dir,
+			})
+			if code != 2 {
+				t.Fatalf("%s exit = %d, want 2; stdout=%q stderr=%q", tc.name, code, stdout, stderr)
+			}
+			if stdout != "" {
+				t.Errorf("%s stdout = %q, want empty", tc.name, stdout)
+			}
+			if !strings.HasPrefix(stderr, "provright: usage: ") {
+				t.Errorf("%s stderr = %q, want provright: usage: prefix", tc.name, stderr)
+			}
+			if !strings.Contains(stderr, tc.wantContext) {
+				t.Errorf("%s stderr = %q, want context %q", tc.name, stderr, tc.wantContext)
+			}
+			if !strings.Contains(stderr, "decode gate profile:") && !strings.Contains(stderr, "gate profile") {
+				t.Errorf("%s stderr = %q, want decode gate profile context", tc.name, stderr)
+			}
+			if !strings.HasSuffix(stderr, "; hint: "+profileDecodeHint+"\n") {
+				t.Errorf("%s stderr = %q, want suffix %q", tc.name, stderr, "; hint: "+profileDecodeHint+"\n")
+			}
+			if strings.Contains(stderr, profileReadHint) {
+				t.Errorf("%s stderr = %q contains read hint", tc.name, stderr)
+			}
+		})
+	}
+}
+
+func TestUsageErrorsKeepExit2WithoutHint(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	cases := []struct {
+		name string
+		args []string
+	}{
+		{name: "no_args", args: nil},
+		{name: "missing_plugin", args: []string{"check", "-dafny", "dafny", dir}},
+		{name: "unknown_flag", args: []string{"check", "-plugin", "p.dll", "-dafny", "dafny", "-unknown", dir}},
+		{name: "wrong_subcommand", args: []string{"verify", "-plugin", "p.dll", "-dafny", "dafny", dir}},
+		{name: "non_positive_resource_limit", args: []string{"check", "-plugin", "p.dll", "-dafny", "dafny", "-resource-limit", "0", dir}},
+		{name: "version_extra_args", args: []string{"version", "extra"}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			code, stdout, stderr := runGate(tc.args)
+			if code != 2 {
+				t.Fatalf("%s exit = %d, want 2; stdout=%q stderr=%q", tc.name, code, stdout, stderr)
+			}
+			if stdout != "" {
+				t.Errorf("%s stdout = %q, want empty", tc.name, stdout)
+			}
+			if stderr != gateUsageStderr {
+				t.Errorf("%s stderr = %q, want byte-identical %q", tc.name, stderr, gateUsageStderr)
+			}
+			if strings.Contains(stderr, "; hint: ") {
+				t.Errorf("%s stderr = %q contains a hint suffix", tc.name, stderr)
+			}
+		})
+	}
+}
+
+func TestWrongDafnyVersionReportsVersionProblemWithHint(t *testing.T) {
+	dafny, plugin := liveGateTools(t)
+	clean := materializeCaseForGate(t, "clean")
+	profile := writeProfileFile(t, map[string]any{"dafny_version": "4.10.0"})
+	code, stdout, stderr := runGate(checkArgs(profile, dafny, plugin, clean.DafnyDir,
+		"-lock", clean.Lock, "-approved", clean.Approved))
+	if code != 1 {
+		t.Fatalf("wrong Dafny version exit = %d, want 1; stdout=%q stderr=%q", code, stdout, stderr)
+	}
+	wantOut := regexp.MustCompile(`^version: Dafny .+, want 4\.10\.0; hint: pass the pinned Dafny binary with -dafny or install the expected version\n$`)
+	if !wantOut.MatchString(stdout) {
+		t.Errorf("wrong Dafny version stdout = %q, want match %s", stdout, wantOut)
+	}
+	if stderr != onboardingRuleSummary {
+		t.Errorf("wrong Dafny version stderr = %q, want %q", stderr, onboardingRuleSummary)
+	}
+}
+
+func TestMissingGoModuleNameKeepsExit1AndMessage(t *testing.T) {
+	dafny, plugin := liveGateTools(t)
+	refining := materializeCaseForGate(t, "clean_refining")
+	profile := writeProfileFile(t, map[string]any{})
+	code, stdout, stderr := runGate(checkArgs(profile, dafny, plugin, refining.DafnyDir))
+	const wantStderr = "provright: RunLifecycleImpl refines RunLifecycleContracts: pass -go-module-name\n"
+	if code != 1 {
+		t.Fatalf("missing go-module-name exit = %d, want 1; stdout=%q stderr=%q", code, stdout, stderr)
+	}
+	if stdout != "" {
+		t.Errorf("missing go-module-name stdout = %q, want empty", stdout)
+	}
+	if stderr != wantStderr {
+		t.Errorf("missing go-module-name stderr = %q, want %q", stderr, wantStderr)
+	}
+}
+
+func TestLiveRepresentativeFailuresIncludeHints(t *testing.T) {
+	dafny, plugin := liveTranslationGateTools(t)
+	cases := []struct {
+		name           string
+		fixture        string
+		profileUpdates map[string]any
+		extraArgs      func(corpus.MaterializedCase) []string
+		wantOut        string
+	}{
+		{
+			name:           "weaker_ensures",
+			fixture:        "weaker_ensures",
+			profileUpdates: map[string]any{"profiles": []string{"lock-canonicalization"}},
+			extraArgs: func(m corpus.MaterializedCase) []string {
+				return []string{"-lock", m.Lock}
+			},
+			wantOut: "lock: runlifecycle_contracts.dfy: the canonical digest differs from the lock: a contract change needs a contract amendment; hint: run provright digest with the pinned -plugin and -dafny, review the contract change, and update the lock file\n",
+		},
+		{
+			name:           "witness_missing",
+			fixture:        "witness_missing",
+			profileUpdates: map[string]any{"profiles": []string{"core-soundness"}},
+			extraArgs: func(m corpus.MaterializedCase) []string {
+				return []string{"-approved", m.Approved}
+			},
+			wantOut: "witness: runlifecycle_contracts.dfy:10: the abstract module declares no lemma StepWitness; hint: declare <Method>Pre and <Method>Witness in the abstract module and call <Method>Pre with all method inputs in order in the requires clause\n" +
+				"witness-proof: runlifecycle_contracts.dfy: RunLifecycleContracts.StepWitness: no row, want Passed; hint: give the witness lemma a proved body so its verification row is Passed\n",
+		},
+		{
+			name:    "generated_stale",
+			fixture: "generated_stale",
+			profileUpdates: map[string]any{
+				"profiles":       []string{"codegen-go"},
+				"go_module_name": liveFixtureModule,
+			},
+			extraArgs: func(corpus.MaterializedCase) []string {
+				return []string{"-go-module-name", liveFixtureModule}
+			},
+			wantOut: "generated: RunLifecycleImpl/RunLifecycleImpl.go: the committed file differs from a fresh translation; hint: regenerate the committed Go tree with the pinned Dafny translation and remove stray or non-regular files\n",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			materialized := materializeCaseForGate(t, tc.fixture)
+			profile := writeProfileFile(t, tc.profileUpdates)
+			code, stdout, stderr := runGate(checkArgs(profile, dafny, plugin,
+				materialized.DafnyDir, tc.extraArgs(materialized)...))
+			if code != 1 {
+				t.Fatalf("%s exit = %d, want 1; stdout=%q stderr=%q", tc.name, code, stdout, stderr)
+			}
+			if stdout != tc.wantOut {
+				t.Errorf("%s stdout = %q, want %q", tc.name, stdout, tc.wantOut)
+			}
+			if stderr != onboardingRuleSummary {
+				t.Errorf("%s stderr = %q, want %q", tc.name, stderr, onboardingRuleSummary)
+			}
+		})
+	}
+}
+
+func TestProfileHintSuffixHasNoMachinePaths(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name     string
+		profile  string
+		wantHint string
+	}{
+		{
+			name:     "missing_profile",
+			profile:  filepath.Join(t.TempDir(), "missing-profile.json"),
+			wantHint: profileReadHint,
+		},
+		{
+			name:     "unknown_field",
+			profile:  writeProfileFile(t, map[string]any{"unknown_field": true}),
+			wantHint: profileDecodeHint,
+		},
+	}
+	forbiddenLiterals := []string{
+		"\n", "\r", "\t",
+		"/home/", "/Users/", `C:\`, "/tmp/", "file://", "BEGIN PRIVATE KEY",
+	}
+	forbiddenFolded := []string{"password", "secret", "token="}
+	internalIdentifiers := []*regexp.Regexp{
+		regexp.MustCompile(`(?i)phase\s*-?\s*\d{3}`),
+		regexp.MustCompile(`(?i)GAP-\d{3}`),
+		regexp.MustCompile(`(?i)AC-\d{3}`),
+		regexp.MustCompile(`(?i)DG-OD-\d+`),
+	}
+	dir := t.TempDir()
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			code, stdout, stderr := runGate([]string{
+				"check", "-profile", tc.profile, "-plugin", "p.dll", "-dafny", "dafny", dir,
+			})
+			if code != 2 || stdout != "" {
+				t.Fatalf("%s = exit %d stdout=%q stderr=%q, want exit 2 and empty stdout",
+					tc.name, code, stdout, stderr)
+			}
+			idx := strings.LastIndex(stderr, "; hint: ")
+			if idx < 0 {
+				t.Fatalf("%s stderr = %q has no %q suffix", tc.name, stderr, "; hint: ")
+			}
+			suffix := stderr[idx+len("; hint: "):]
+			if !strings.HasSuffix(suffix, "\n") {
+				t.Fatalf("%s hint suffix = %q does not end in a newline", tc.name, suffix)
+			}
+			suffix = strings.TrimSuffix(suffix, "\n")
+			if suffix != tc.wantHint {
+				t.Errorf("%s hint suffix = %q, want %q", tc.name, suffix, tc.wantHint)
+			}
+			for _, marker := range forbiddenLiterals {
+				if strings.Contains(suffix, marker) {
+					t.Errorf("%s hint suffix %q contains forbidden marker %q", tc.name, suffix, marker)
+				}
+			}
+			lower := strings.ToLower(suffix)
+			for _, marker := range forbiddenFolded {
+				if strings.Contains(lower, marker) {
+					t.Errorf("%s hint suffix %q contains forbidden marker %q", tc.name, suffix, marker)
+				}
+			}
+			for _, pattern := range internalIdentifiers {
+				if match := pattern.FindString(suffix); match != "" {
+					t.Errorf("%s hint suffix %q contains internal identifier %q", tc.name, suffix, match)
+				}
+			}
+			for i := 0; i < len(suffix); i++ {
+				if b := suffix[i]; b < 0x20 || b > 0x7e {
+					t.Errorf("%s hint suffix %q has non-printable-ASCII byte 0x%02x at offset %d",
+						tc.name, suffix, b, i)
+				}
+			}
+		})
 	}
 }
