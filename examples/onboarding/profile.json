@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "dafny_version": "4.11.0",
+  "profiles": ["core-soundness", "lock-canonicalization", "subset-pure", "codegen-go"],
+  "warn_contradictory": false,
+  "resource_limit": 2000000,
+  "target_backend": "go",
+  "go_module_name": "example.com/provright/examples/counter",
+  "model_suffix": "Model",
+  "contracts_suffix": "Contracts",
+  "impl_suffix": "Impl",
+  "require_contracted_impl": true,
+  "require_function_witness": true
+}
