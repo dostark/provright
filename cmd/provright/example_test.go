@@ -411,7 +411,7 @@ func TestOnboardingExampleRejectsSymlinkedFolders(t *testing.T) {
 				}
 				return filepath.Join(counter, "dafny")
 			},
-			wantProblem: "folder: dafny: the component folder and its dafny folder are plain folders\n",
+			wantProblem: "folder: dafny: the component folder and its dafny folder are plain folders; hint: keep the component and dafny folders plain and place only regular .dfy files in dafny\n",
 		},
 		{
 			name: "component folder",
@@ -424,7 +424,7 @@ func TestOnboardingExampleRejectsSymlinkedFolders(t *testing.T) {
 				}
 				return filepath.Join(counter, "dafny")
 			},
-			wantProblem: "folder: counter: the component folder and its dafny folder are plain folders\n",
+			wantProblem: "folder: counter: the component folder and its dafny folder are plain folders; hint: keep the component and dafny folders plain and place only regular .dfy files in dafny\n",
 		},
 	}
 
@@ -538,8 +538,8 @@ func TestOnboardingExampleLiveTamperedModelFailsLock(t *testing.T) {
 		"-dafny", dafny,
 		dafnyDir,
 	})
-	wantOut := "lock: counter.dfy: the canonical digest differs from the lock: a contract change needs a contract amendment\n" +
-		"generated: CounterModel/CounterModel.go: the committed file differs from a fresh translation\n"
+	wantOut := "lock: counter.dfy: the canonical digest differs from the lock: a contract change needs a contract amendment; hint: run provright digest with the pinned -plugin and -dafny, review the contract change, and update the lock file\n" +
+		"generated: CounterModel/CounterModel.go: the committed file differs from a fresh translation; hint: regenerate the committed Go tree with the pinned Dafny translation and remove stray or non-regular files\n"
 	if code != 1 {
 		t.Fatalf("tampered model check exit = %d, want 1; stdout=%q stderr=%q", code, stdout, stderr)
 	}
@@ -574,7 +574,7 @@ func TestOnboardingExampleLiveTamperedTreeFailsGenerated(t *testing.T) {
 		"-dafny", dafny,
 		dafnyDir,
 	})
-	wantOut := "generated: CounterModel/CounterModel.go: the committed file differs from a fresh translation\n"
+	wantOut := "generated: CounterModel/CounterModel.go: the committed file differs from a fresh translation; hint: regenerate the committed Go tree with the pinned Dafny translation and remove stray or non-regular files\n"
 	if code != 1 {
 		t.Fatalf("tampered tree check exit = %d, want 1; stdout=%q stderr=%q", code, stdout, stderr)
 	}

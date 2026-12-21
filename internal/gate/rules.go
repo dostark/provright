@@ -64,14 +64,18 @@ type problem struct {
 }
 
 func (p problem) String() string {
+	message := p.message
+	if hint := hintForCheck(p.check); hint != "" {
+		message += hintSeparator + hint
+	}
 	where := p.file
 	if p.line > 0 {
 		where = fmt.Sprintf("%s:%d", p.file, p.line)
 	}
 	if where == "" {
-		return fmt.Sprintf("%s: %s", p.check, p.message)
+		return fmt.Sprintf("%s: %s", p.check, message)
 	}
-	return fmt.Sprintf("%s: %s: %s", p.check, where, p.message)
+	return fmt.Sprintf("%s: %s: %s", p.check, where, message)
 }
 
 // component is the dafny folder of one formal component, its facts and the roles of its modules.
