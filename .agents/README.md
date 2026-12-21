@@ -6,6 +6,7 @@ product repository, not for the sibling planning corpus.
 | Skill | Purpose |
 | --- | --- |
 | [`phase-pipeline`](skills/phase-pipeline/SKILL.md) | Orchestrate a full phase through fresh subagents for plan review, implementation, step review, code review, remediation, closing and optional retrospective. |
+| [`next-phase`](skills/next-phase/SKILL.md) | Pick the most productive open Provright phase from the sibling planning corpus and keep `PHASE_REGISTRY.md` current. |
 | [`plan`](skills/plan/SKILL.md) | Draft a phase plan in the sibling planning corpus. |
 | [`review-phase-plan`](skills/review-phase-plan/SKILL.md) | Review a draft phase plan for gaps before implementation. |
 | [`remediate-plan-gaps`](skills/remediate-plan-gaps/SKILL.md) | Close phase-plan gaps by editing the planning document. |
@@ -21,12 +22,14 @@ product repository, not for the sibling planning corpus.
 | [`doc`](skills/doc/SKILL.md) | Update reader-facing product documentation safely. |
 | [`self-improvement`](skills/self-improvement/SKILL.md) | Patch Provright guidance from repeated task friction and run the terminal phase retrospective. |
 
-Read the `plan` skill first for a new phase. Review the draft plan with
-`review-phase-plan`, close plan gaps with `remediate-plan-gaps`, and implement
-one plan step at a time with `next-steps`. Use `review-code` for general code
-quality, `audit-security` for security-sensitive boundaries, `fix-bug` for
-focused step repairs, `review-plan-code` to compare implementation against the
-phase plan, and `remediate-code-gaps` to close post-implementation findings. Use
+Use `next-phase` to choose the next open phase from the sibling planning
+registry before drafting new work. Read the `plan` skill first for a new phase.
+Review the draft plan with `review-phase-plan`, close plan gaps with
+`remediate-plan-gaps`, and implement one plan step at a time with `next-steps`.
+Use `review-code` for general code quality, `audit-security` for
+security-sensitive boundaries, `fix-bug` for focused step repairs,
+`review-plan-code` to compare implementation against the phase plan, and
+`remediate-code-gaps` to close post-implementation findings. Use
 `go-development` and `go-tdd-workflow` for Go code changes, `phase-pipeline` to
 orchestrate the complete loop with fresh subagents, and `self-improvement` for
 guidance patches and the optional phase retrospective. Use the `commit` skill
