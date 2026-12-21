@@ -15,6 +15,7 @@ module dependencies.
 
 - [Quick start](#quick-start)
 - [Checks and profiles](#checks-and-profiles)
+- [Diagnostics and remediation hints](docs/diagnostics.md)
 - [Layout](#layout)
 - [Build and test](#build-and-test)
 - [Reference gate](#reference-gate)
@@ -77,15 +78,21 @@ On success the gate prints `provright ok: <dafny-folder>`. On failure it prints 
 problem and exits `1`:
 
 ```text
-lock: RunLifecycleModel.dfy: the canonical digest differs from the lock: a contract change needs a contract amendment
+lock: RunLifecycleModel.dfy: the canonical digest differs from the lock: a contract change needs a contract amendment; hint: run provright digest with the pinned -plugin and -dafny, review the contract change, and update the lock file
 ```
 
-Each problem line has the form `<check>: <file>[:<line>]: <message>`. A usage or configuration
-error prints a `provright: ...` message on stderr and exits `2`.
+Each problem line keeps one of three shapes: located `<check>: <file>:<line>: <message>`,
+file-only `<check>: <file>: <message>`, or no-location `<check>: <message>`. When the check has a
+stable hint, the message portion ends with the additive `; hint: <text>` suffix on the same line;
+see [Diagnostics and remediation hints](docs/diagnostics.md) for the per-check hints and profile
+error hints. A usage or configuration error prints a `provright: ...` message on stderr and exits
+`2`.
 
 ## Checks and profiles
 
-A profile selects a group of checks. Each check belongs to exactly one profile:
+A profile selects a group of checks. Each check belongs to exactly one profile. See
+[Diagnostics and remediation hints](docs/diagnostics.md) for each check's stable hint text and
+next action:
 
 | Check | Profile | Reported when |
 | --- | --- | --- |

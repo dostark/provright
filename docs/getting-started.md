@@ -229,6 +229,10 @@ hand-edit generated files to satisfy a check.
 
 ## Common fixes
 
+For the authoritative per-check hint text and next actions, see
+[docs/diagnostics.md](diagnostics.md); the table below covers common
+onboarding failures:
+
 | Symptom | Fix |
 | --- | --- |
 | `version:` problem | Use the pinned Dafny `4.11.0` binary and pass its absolute path with `-dafny`. |
@@ -245,5 +249,5 @@ hand-edit generated files to satisfy a check.
 | Exit code | Meaning |
 | --- | --- |
 | `0` | every selected check passed; success prints `provright ok: <dafny-folder>` |
-| `1` | a check failed, or a runtime error occurred; failed checks print one `<check>: <file>[:<line>]: <message>` line each, with the summary `provright: the formal component breaks the rules above` on standard error |
+| `1` | a check failed, or a runtime error occurred; failed checks print one line per problem in the located `<check>: <file>:<line>: <message>`, file-only `<check>: <file>: <message>`, or no-location `<check>: <message>` shape, with the additive `; hint: <text>` suffix when the check has a hint, and the summary `provright: the formal component breaks the rules above` on standard error |
 | `2` | usage or configuration error; standard error prints `provright: ...` |

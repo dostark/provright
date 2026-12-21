@@ -13,11 +13,12 @@ import (
 )
 
 const (
+	diagnosticsDocPath    = "docs/diagnostics.md"
 	gettingStartedDocPath = "docs/getting-started.md"
 	readmeDocPath         = "README.md"
 )
 
-var onboardingPublicDocs = []string{readmeDocPath, gettingStartedDocPath, onboardingReadmePath}
+var onboardingPublicDocs = []string{readmeDocPath, gettingStartedDocPath, diagnosticsDocPath, onboardingReadmePath}
 
 const (
 	onboardingSourceCheckCommand = `go run ./cmd/provright check \
