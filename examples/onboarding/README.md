@@ -1,35 +1,57 @@
 # Onboarding sample component
 
-This folder holds a small, complete `counter` formal component for first-run
-checks: one model module, one abstract contracts module, one refining module,
-a strict profile, a committed lock, and the pinned Dafny Go translation.
+This folder (`examples/onboarding/README.md`) holds a small, complete `counter`
+formal component for first-run checks: one model module, one abstract contracts
+module, one refining module, a strict profile, a committed lock, and the pinned
+Dafny Go translation. See the [docs/getting-started.md](../../docs/getting-started.md)
+guide for both first-run routes and the [README.md](../../README.md) for the
+repository overview.
 
 The sample passes the existing gate with all four profiles, is audit-clean with
 zero findings, and has no `approved.json` approval file. Run `provright check`
-without `-approved`.
+without `-approved`. The expected success line is
+`provright ok: examples/onboarding/counter/dafny`.
 
 ## Layout
 
-- [`profile.json`](profile.json) — strict gate profile with
+Repository paths as seen from the repository root:
+
+- [`examples/onboarding/profile.json`](profile.json) — strict gate profile with
   `go_module_name` `example.com/provright/examples/counter` and profiles
   `core-soundness`, `lock-canonicalization`, `subset-pure`, and `codegen-go`.
-- [`lock.json`](lock.json) — canonical digests for `counter.dfy` and
-  `counter_contracts.dfy`.
-- [`counter/dafny/counter.dfy`](counter/dafny/counter.dfy) — `CounterModel`.
-- [`counter/dafny/counter_contracts.dfy`](counter/dafny/counter_contracts.dfy) —
+- [`examples/onboarding/lock.json`](lock.json) — canonical digests for
+  `counter.dfy` and `counter_contracts.dfy`.
+- [`examples/onboarding/counter/dafny/counter.dfy`](counter/dafny/counter.dfy) —
+  `CounterModel`.
+- [`examples/onboarding/counter/dafny/counter_contracts.dfy`](counter/dafny/counter_contracts.dfy) —
   abstract `CounterContracts`.
-- [`counter/dafny/counter_impl.dfy`](counter/dafny/counter_impl.dfy) — refining
-  `CounterImpl`.
-- [`counter/CounterModel/CounterModel.go`](counter/CounterModel/CounterModel.go),
-  [`counter/CounterImpl/CounterImpl.go`](counter/CounterImpl/CounterImpl.go),
-  and [`counter/counter-go.dtr`](counter/counter-go.dtr) — committed pinned
-  Dafny Go translation.
+- [`examples/onboarding/counter/dafny/counter_impl.dfy`](counter/dafny/counter_impl.dfy) —
+  refining `CounterImpl`.
+- [`examples/onboarding/counter/CounterModel/CounterModel.go`](counter/CounterModel/CounterModel.go),
+  [`examples/onboarding/counter/CounterImpl/CounterImpl.go`](counter/CounterImpl/CounterImpl.go),
+  and [`examples/onboarding/counter/counter-go.dtr`](counter/counter-go.dtr) —
+  committed pinned Dafny Go translation.
 
 `profile.json`, `lock.json`, this README, and [`../go.mod`](../go.mod) stay
 outside `counter/`: the gate reads every non-`dafny` file beside the component
 as part of the committed generated tree. `../go.mod` is a nested module
 boundary only and keeps the generated Go tree out of the root `go test ./...`
 scan; it is not a buildable module for the generated code.
+
+## First check
+
+Run from the repository root after building the plugin with the pinned Dafny
+installation. The `-plugin` and `-dafny` paths must be absolute because the
+gate runs Dafny in the component's `dafny` folder:
+
+```bash
+go run ./cmd/provright check \
+  -profile examples/onboarding/profile.json \
+  -lock examples/onboarding/lock.json \
+  -plugin "$PWD/.build/provright-plugin/FormalGateFacts.dll" \
+  -dafny "$HOME/.local/dafny/current/dafny" \
+  examples/onboarding/counter/dafny
+```
 
 ## Regenerate the lock
 
@@ -45,7 +67,7 @@ go run ./cmd/provright digest \
 
 ## Regenerate the Go tree
 
-Run with the pinned Dafny binary from the component's `dafny` folder:
+Run with the pinned Dafny binary from the repository root:
 
 ```bash
 work="$(mktemp -d)"

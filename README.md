@@ -25,6 +25,11 @@ module dependencies.
 
 ## Quick start
 
+New to `provright`? Follow the [getting started guide](docs/getting-started.md) for
+pinned prerequisites, the release-download and source-checkout first checks, the
+checked-in [onboarding sample](examples/onboarding/README.md), lock and Go-tree
+regeneration, and common fixes.
+
 ### Install
 
 Release assets are published at <https://github.com/dostark/provright/releases>:
