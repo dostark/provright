@@ -22,6 +22,10 @@ Key points
 
 - Work through one phase plan step at a time. Never skip ahead.
 
+- Before starting Step N, verify that Step N-1 is complete in the plan and
+  evidence, and rerun its focused tests. Stop without editing Step N when that
+  verification fails; the phase pipeline repairs the previous step first.
+
 - Each step is RED → GREEN → VERIFY → REFACTOR → CI → DOC.
 
 - Use focused tests first: `go test ./path/to/package -count=1`.
@@ -45,6 +49,18 @@ Key points
 
 Workflow per step
 ─────────────────
+
+PREVIOUS STEP CHECK
+  0. Before editing Step N, verify Step N-1:
+     - every planned test, success criterion and completion item in Step N-1 is
+       marked done with real file or command evidence;
+     - no required item in Step N-1 is still open;
+     - the cited focused tests and evidence commands still pass when rerun;
+     - both the `provright` and `provright-dev-docs` worktrees are clean and
+       contain the reported commits.
+     For Step 1, confirm the plan is ready, the base commit is the expected
+     clean base, and both worktrees are clean. If verification fails, stop
+     without editing Step N and report the failed item.
 
 RED
   1. Read the step's goal, files/symbols, planned tests, implementation notes,
@@ -89,8 +105,37 @@ Commit
  22. Use the `commit` skill. Keep one logical change per commit.
 ```
 
+Phase completion gate
+─────────────────────
+
+Do not mark a phase completed from chat memory or a completed final step alone.
+Verify all of these against the plan and repositories:
+
+- every planned step, planned test, acceptance criterion and completion
+  checklist item is marked done with recorded evidence;
+- required focused tests, full gates, release checks and live checks where
+  applicable passed and are recorded; skipped checks have an explicit reason and
+  owner disposition;
+- affected product docs, concept docs and decision-register entries are updated;
+- no open 🔴 Critical or 🟡 Major review finding or unresolved owner decision
+  remains;
+- old release assets, receipts, compatibility paths and consumer locks are
+  unchanged unless a separate approved decision changes them;
+- the plan frontmatter `status: completed` and top status line match, and the
+  phase is removed from the open-phase table and pickup order in
+  `provright-dev-docs/planning/PHASE_REGISTRY.md`.
+
+Use [doc](../doc/SKILL.md) for product docs and [commit](../commit/SKILL.md) for
+the closing commits. Do not edit product source during the closing pass.
+
 ## See also
 
 - `plan` skill for creating the phase plan
+- `review-phase-plan` skill for pre-implementation plan review
+- `review-code` skill for code quality review
+- `review-plan-code` skill for post-implementation phase review
+- `remediate-plan-gaps` skill for plan gap remediation
+- `remediate-code-gaps` skill for post-implementation remediation
+- `phase-pipeline` skill for full phase orchestration
 - `commit` skill for commit discipline
 - `doc` skill for reader-facing changes
