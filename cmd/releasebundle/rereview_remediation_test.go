@@ -1,3 +1,5 @@
+//go:build releasebundle
+
 package main
 
 import (
@@ -416,16 +418,12 @@ func TestReleaseVerificationRejectsCorpusStrictJSONAliases(t *testing.T) {
 
 func TestWorkflowReproducibilityComparisonUsesCompatibleModes(t *testing.T) {
 	root := releaseRepoRoot(t)
-	ciData, err := os.ReadFile(filepath.Join(root, ".github", "workflows", "ci.yml"))
+	releaseData, err := os.ReadFile(filepath.Join(root, ".github", "workflows", "release.yml"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	ci := string(ciData)
-	modes := workflowReleaseModes(t, ci)
-	normalDir := "$RUNNER_TEMP/dist"
-	if mode, ok := modes[normalDir]; !ok || mode {
-		t.Fatalf("CI normal release output %s mode = %v (present=%v), want present normal build", normalDir, mode, ok)
-	}
+	release := string(releaseData)
+	modes := workflowReleaseModes(t, release)
 	reproducibleDirs := map[string]bool{}
 	for dir, reproducible := range modes {
 		if reproducible {
@@ -433,9 +431,9 @@ func TestWorkflowReproducibilityComparisonUsesCompatibleModes(t *testing.T) {
 		}
 	}
 	if len(reproducibleDirs) < 2 {
-		t.Fatalf("CI reproducible release outputs = %v, want at least two independent outputs to diff", reproducibleDirs)
+		t.Fatalf("release.yml reproducible release outputs = %v, want at least two independent outputs to diff", reproducibleDirs)
 	}
-	normalized := strings.ReplaceAll(ci, "\\\n", " ")
+	normalized := strings.ReplaceAll(release, "\\\n", " ")
 	diffCount := 0
 	for _, line := range strings.Split(normalized, "\n") {
 		trimmed := strings.TrimSpace(line)
@@ -444,39 +442,32 @@ func TestWorkflowReproducibilityComparisonUsesCompatibleModes(t *testing.T) {
 		}
 		operands := quotedFields(trimmed)
 		if len(operands) != 2 {
-			t.Fatalf("CI diff line %q has %d quoted operands, want 2", trimmed, len(operands))
+			t.Fatalf("release.yml diff line %q has %d quoted operands, want 2", trimmed, len(operands))
 		}
 		firstMode, firstKnown := modes[operands[0]]
 		secondMode, secondKnown := modes[operands[1]]
 		if firstKnown && secondKnown {
 			if firstMode != secondMode {
-				t.Fatalf("CI diff compares incompatible build modes: %q reproducible=%v vs %q reproducible=%v", operands[0], firstMode, operands[1], secondMode)
+				t.Fatalf("release.yml diff compares incompatible build modes: %q reproducible=%v vs %q reproducible=%v", operands[0], firstMode, operands[1], secondMode)
 			}
 			if firstMode && operands[0] == operands[1] {
-				t.Fatalf("CI diff compares the same reproducible output %q", operands[0])
+				t.Fatalf("release.yml diff compares the same reproducible output %q", operands[0])
 			}
 			if firstMode {
 				diffCount++
 			}
-		} else if strings.Contains(trimmed, normalDir) {
-			t.Fatalf("CI diff compares normal release output %q with an unknown operand: %q", normalDir, trimmed)
 		}
 	}
 	if diffCount == 0 {
-		t.Error("CI does not diff two outputs both produced by the reproducible gate")
+		t.Error("release.yml does not diff two outputs both produced by the reproducible gate")
 	}
-	for _, want := range []string{
-		"sha256sum -c SHA256SUMS",
-		`-verify "$RUNNER_TEMP/dist" -structural`,
-	} {
-		if !strings.Contains(ci, want) {
-			t.Errorf("ci.yml lacks %q", want)
-		}
+	if !strings.Contains(release, "sha256sum -c SHA256SUMS") {
+		t.Error("release.yml lacks sha256sum -c SHA256SUMS")
 	}
 	for dir := range reproducibleDirs {
 		dirName := strings.TrimPrefix(dir, "$RUNNER_TEMP/")
-		if !strings.Contains(ci, `-verify "$RUNNER_TEMP/`+dirName+`" -structural`) {
-			t.Errorf("ci.yml does not structurally verify reproducible output %s", dir)
+		if !strings.Contains(release, `-verify "$RUNNER_TEMP/`+dirName+`" -structural`) {
+			t.Errorf("release.yml does not structurally verify reproducible output %s", dir)
 		}
 	}
 }

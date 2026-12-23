@@ -4,6 +4,7 @@ on:
   push:
     tags:
       - "v*"
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -45,11 +46,11 @@ jobs:
       - name: Build FormalGateFacts plugin
         run: dotnet build plugin/FormalGateFacts.csproj -c Release --nologo -v quiet -p:DafnyHome="$(readlink -f "$RUNNER_TEMP/dafny")" -o .build/provright-plugin
       - name: Run unit tests
-        run: go test ./... -count=1 -timeout 30m
+        run: go test -tags releasebundle ./... -count=1 -timeout 30m
       - name: Run race tests
         env:
           GOMAXPROCS: "4"
-        run: go test -race ./... -count=1 -parallel 4 -timeout 60m
+        run: go test -race -tags releasebundle ./... -count=1 -parallel 4 -timeout 60m
       - name: Run govulncheck
         run: go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
       - name: Run live 119-case conformance
@@ -83,23 +84,41 @@ jobs:
           curl -fsSL -o "$RUNNER_TEMP/$archive" "https://github.com/dafny-lang/dafny/releases/download/v4.11.0/$archive"
           (cd "$RUNNER_TEMP" && echo "a46a9ff7cdd720f7955854c78e95df13f4cfe6b80691b05f8654fe19e8267179  $archive" | sha256sum -c -)
           unzip -q "$RUNNER_TEMP/$archive" -d "$RUNNER_TEMP"
-      - name: Build reproducible release bundle
+      - name: Build and verify reproducible release bundles
         run: |
           set -eu
           version="${GITHUB_REF_NAME#v}"
+          tag="${GITHUB_REF_NAME}"
+          if [ "${GITHUB_EVENT_NAME:-}" = "workflow_dispatch" ]; then
+            version="0.1.0"
+            tag="v0.1.0"
+            git tag -f "$tag" HEAD
+          fi
           test -n "$version"
           case "$version" in
             *[!0-9A-Za-z.-]*) echo "invalid release version: $version" >&2; exit 1 ;;
           esac
           go run ./cmd/releasebundle \
             -reproducible \
-            -version "$version" -tag "$GITHUB_REF_NAME" \
+            -version "$version" -tag "$tag" \
             -out "$RUNNER_TEMP/dist" \
             -plugin-source plugin \
             -dafny-home "$RUNNER_TEMP/dafny" \
             -source-date-epoch 1704067200 \
             -report "$RUNNER_TEMP/reproducibility-report.json" > /dev/null
+          go run ./cmd/releasebundle \
+            -reproducible \
+            -version "$version" -tag "$tag" \
+            -out "$RUNNER_TEMP/dist-reproducible-2" \
+            -plugin-source plugin \
+            -dafny-home "$RUNNER_TEMP/dafny" \
+            -source-date-epoch 1704067200 \
+            -report "$RUNNER_TEMP/reproducibility-report-2.json" > /dev/null
+          diff -r "$RUNNER_TEMP/dist" "$RUNNER_TEMP/dist-reproducible-2"
+          (cd "$RUNNER_TEMP/dist" && sha256sum -c SHA256SUMS)
+          (cd "$RUNNER_TEMP/dist-reproducible-2" && sha256sum -c SHA256SUMS)
           go run ./cmd/releasebundle -verify "$RUNNER_TEMP/dist" -structural
+          go run ./cmd/releasebundle -verify "$RUNNER_TEMP/dist-reproducible-2" -structural
       - name: Upload reproducible release
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:

@@ -1,3 +1,5 @@
+//go:build releasebundle
+
 package main
 
 import (
@@ -1042,24 +1044,8 @@ func TestWorkflowPinsPermissionsAndRoles(t *testing.T) {
 	if !strings.Contains(ci, "GOMAXPROCS: \"4\"") || !strings.Contains(ci, "go test -race ./... -count=1 -parallel 4") {
 		t.Error("ci.yml race gate does not force parallel scheduling for single-core runners")
 	}
-	buildStart := strings.Index(ci, "- name: Build release bundle")
-	verifyStart := strings.Index(ci, "- name: Verify reproducible release build")
-	checksumsStart := strings.Index(ci, "- name: Verify release checksums and archives")
-	if buildStart < 0 || verifyStart <= buildStart || checksumsStart <= verifyStart {
-		t.Fatal("ci.yml does not contain the build release bundle, reproducibility verification, and checksum steps")
-	}
-	buildStep := ci[buildStart:verifyStart]
-	if !strings.Contains(buildStep, `-dafny-home "$RUNNER_TEMP/dafny"`) {
-		t.Error("ci.yml build release bundle step does not provide the pinned Dafny home for release metadata")
-	}
-	verifyStep := ci[verifyStart:checksumsStart]
-	if strings.Count(verifyStep, `-dafny-home "$RUNNER_TEMP/dafny"`) != 2 {
-		t.Error("ci.yml reproducible release builds do not both provide the pinned Dafny home")
-	}
-	for name, text := range map[string]string{"ci.yml": ci, "release.yml": release} {
-		if !strings.Contains(text, "go install golang.org/x/tools/cmd/goimports@v0.53.0") {
-			t.Errorf("%s does not install pinned goimports required by Dafny Go translation", name)
-		}
+	if !strings.Contains(release, "go install golang.org/x/tools/cmd/goimports@v0.53.0") {
+		t.Error("release.yml does not install pinned goimports required by Dafny Go translation")
 	}
 	for _, job := range []string{"test", "reproducibility", "build", "sign", "publish"} {
 		_ = workflowJobBlock(t, release, job)
@@ -1075,12 +1061,15 @@ func TestWorkflowPinsPermissionsAndRoles(t *testing.T) {
 		!strings.Contains(publishJob, "needs: sign") {
 		t.Error("release workflow lacks test -> reproducibility -> build -> sign -> publish chain")
 	}
-	if !strings.Contains(testJob, "run: go test ./... -count=1") ||
-		!strings.Contains(testJob, "run: go test -race ./... -count=1") {
-		t.Error("release test job lacks -count=1 and race gates")
+	if !strings.Contains(testJob, "run: go test -tags releasebundle ./... -count=1") ||
+		!strings.Contains(testJob, "run: go test -race -tags releasebundle ./... -count=1") {
+		t.Error("release test job lacks -tags releasebundle -count=1 and race gates")
 	}
-	if !strings.Contains(testJob, "GOMAXPROCS: \"4\"") || !strings.Contains(testJob, "go test -race ./... -count=1 -parallel 4") {
+	if !strings.Contains(testJob, "GOMAXPROCS: \"4\"") || !strings.Contains(testJob, "go test -race -tags releasebundle ./... -count=1 -parallel 4") {
 		t.Error("release test job race gate does not force parallel scheduling for single-core runners")
+	}
+	if strings.Count(reproJob, `-dafny-home "$RUNNER_TEMP/dafny"`) < 2 {
+		t.Error("release.yml reproducibility builds do not both provide the pinned Dafny home")
 	}
 	if !strings.Contains(buildJob, "-verify dist -structural") ||
 		!strings.Contains(signJob, "-verify dist -structural") ||

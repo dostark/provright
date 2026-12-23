@@ -1,3 +1,5 @@
+//go:build releasebundle
+
 package main
 
 import (

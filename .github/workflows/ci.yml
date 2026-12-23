@@ -20,65 +20,11 @@ jobs:
         with:
           go-version: "1.27.5"
           cache: false
-      - uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4
-        with:
-          dotnet-version: "8.0.415"
-      - name: Download and verify Dafny 4.11.0
-        run: |
-          set -eu
-          archive=dafny-4.11.0-x64-ubuntu-22.04.zip
-          curl -fsSL -o "$RUNNER_TEMP/$archive" "https://github.com/dafny-lang/dafny/releases/download/v4.11.0/$archive"
-          (cd "$RUNNER_TEMP" && echo "a46a9ff7cdd720f7955854c78e95df13f4cfe6b80691b05f8654fe19e8267179  $archive" | sha256sum -c -)
-          unzip -q "$RUNNER_TEMP/$archive" -d "$RUNNER_TEMP"
-      - name: Install pinned goimports
-        run: |
-          set -eu
-          go install golang.org/x/tools/cmd/goimports@v0.53.0
-          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
-      - name: Build FormalGateFacts plugin
-        run: dotnet build plugin/FormalGateFacts.csproj -c Release --nologo -v quiet -p:DafnyHome="$(readlink -f "$RUNNER_TEMP/dafny")" -o .build/provright-plugin
       - name: Run unit tests
-        run: go test ./... -count=1 -timeout 30m
+        run: go test ./... -count=1 -timeout 10m
       - name: Run race tests
         env:
           GOMAXPROCS: "4"
-        run: go test -race ./... -count=1 -parallel 4 -timeout 60m
+        run: go test -race ./... -count=1 -parallel 4 -timeout 15m
       - name: Run govulncheck
         run: go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
-      - name: Run live 119-case conformance
-        run: PROVRIGHT_DAFNY="$RUNNER_TEMP/dafny/dafny" PROVRIGHT_PLUGIN="$PWD/.build/provright-plugin/FormalGateFacts.dll" PROVRIGHT_UPDATE=0 go test ./internal/gate -run '^TestCorpusLiveDafny$' -count=1
-      - name: Run live CLI and runner tests
-        run: PROVRIGHT_DAFNY="$RUNNER_TEMP/dafny/dafny" PROVRIGHT_PLUGIN="$PWD/.build/provright-plugin/FormalGateFacts.dll" PROVRIGHT_UPDATE=0 go test ./cmd/provright ./cmd/provright-corpus -count=1
-      - name: Build release bundle
-        run: |
-          set -eu
-          git tag -f v0.1.0 HEAD
-          go run ./cmd/releasebundle -version 0.1.0 -tag v0.1.0 -out "$RUNNER_TEMP/dist" -plugin-dll "$PWD/.build/provright-plugin/FormalGateFacts.dll" -dafny-home "$RUNNER_TEMP/dafny" -source-date-epoch 1704067200
-      - name: Verify reproducible release build
-        run: |
-          set -eu
-          git tag -f v0.1.0 HEAD
-          go run ./cmd/releasebundle \
-            -reproducible \
-            -version 0.1.0 -tag v0.1.0 -out "$RUNNER_TEMP/dist-reproducible" \
-            -plugin-source plugin \
-            -dafny-home "$RUNNER_TEMP/dafny" \
-            -source-date-epoch 1704067200 \
-            -report "$RUNNER_TEMP/reproducibility-report.json" > /dev/null
-          go run ./cmd/releasebundle \
-            -reproducible \
-            -version 0.1.0 -tag v0.1.0 -out "$RUNNER_TEMP/dist-reproducible-2" \
-            -plugin-source plugin \
-            -dafny-home "$RUNNER_TEMP/dafny" \
-            -source-date-epoch 1704067200 \
-            -report "$RUNNER_TEMP/reproducibility-report-2.json" > /dev/null
-          diff -r "$RUNNER_TEMP/dist-reproducible" "$RUNNER_TEMP/dist-reproducible-2"
-          go run ./cmd/releasebundle -verify "$RUNNER_TEMP/dist-reproducible" -structural
-          go run ./cmd/releasebundle -verify "$RUNNER_TEMP/dist-reproducible-2" -structural
-      - name: Verify release checksums and archives
-        run: |
-          set -eu
-          (cd "$RUNNER_TEMP/dist" && sha256sum -c SHA256SUMS)
-          (cd "$RUNNER_TEMP/dist-reproducible" && sha256sum -c SHA256SUMS)
-          (cd "$RUNNER_TEMP/dist-reproducible-2" && sha256sum -c SHA256SUMS)
-          go run ./cmd/releasebundle -verify "$RUNNER_TEMP/dist" -structural
