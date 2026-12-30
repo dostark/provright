@@ -2,6 +2,10 @@
 
 [![CI](https://github.com/dostark/provright/actions/workflows/ci.yml/badge.svg)](https://github.com/dostark/provright/actions/workflows/ci.yml)
 
+> **Status: Parked (Maintenance Mode, 2026-12-30).** `provright` is kept public as a complete
+> standalone reference gate (`v0.3.0`, targeting Dafny 4.11.0) and portable escape corpus, with no
+> active roadmap unless external demand or a concrete formal-verification target arises.
+
 `provright` is a standalone, reusable Dafny verification gate and escape corpus. The gate checks
 the `dafny` folder of one formal component against a fixed rule set: module structure, the allowed
 Dafny subset, imports, method witnesses, canonical file locks, `dafny verify`, `dafny audit`
